@@ -384,6 +384,10 @@ body.mapmode{padding-bottom:10px}
 .secutype{flex:none; font-size:10.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase;
   color:var(--ink-3); background:var(--card-2); border-radius:7px; padding:2px 7px}
 .secunom{flex:1; min-width:120px; font-weight:600; color:var(--ink-2)}
+.seculigne.clic{cursor:pointer; margin:0 -6px; padding:5px 6px; border-radius:9px; transition:background .15s}
+.seculigne.clic:hover, .seculigne.clic:focus-visible{background:color-mix(in srgb, var(--accent) 8%, transparent); outline:none}
+.seculigne.clic:hover .secunom, .seculigne.clic:focus-visible .secunom{color:var(--accent)}
+.seculigne.clic:hover .cfl, .seculigne.clic:focus-visible .cfl{opacity:1; color:var(--accent); transform:translateX(3px)}
 /* « i » : date de la derniere verification d un numero */
 .vinfo{
   flex:none; width:15px; height:15px; border-radius:50%; display:grid; place-items:center; cursor:help;
@@ -758,6 +762,20 @@ select.mini{
   border-color:color-mix(in srgb, var(--accent) 50%, var(--line));
   background:color-mix(in srgb, var(--accent) 8%, var(--card-2));
 }
+/* étiquette cliquable : c'est elle qui ouvre la fiche, plus de bouton. La flèche, discrète au repos,
+   reste visible sur téléphone (pas de survol) et s'affirme au survol sur ordinateur. */
+.compcell.clic{position:relative; cursor:pointer; padding-right:32px}
+.compcell .cfl, .seculigne .cfl{color:var(--ink-3); opacity:.45; transition:all .15s; flex:none; display:inline-flex}
+.compcell .cfl{position:absolute; right:11px; top:50%; transform:translateY(-50%)}
+.compcell.clic:hover, .compcell.clic:focus-visible{
+  border-color:color-mix(in srgb, var(--accent) 55%, var(--line));
+  background:color-mix(in srgb, var(--accent) 9%, var(--card));
+  box-shadow:var(--shadow-s); transform:translateY(-1px); outline:none;
+}
+.compcell.clic:hover .cn, .compcell.clic:focus-visible .cn{color:var(--accent)}
+.compcell.clic:hover .cfl, .compcell.clic:focus-visible .cfl{opacity:1; color:var(--accent); transform:translate(3px,-50%)}
+.compcell.clic:active{transform:translateY(0)}
+.compcell .coff{color:var(--gold); margin-left:7px; white-space:nowrap}
 .compcell .cl{font-size:10px; font-weight:700; letter-spacing:.07em;
   text-transform:uppercase; color:var(--ink-3)}
 .compcell .cn{font-size:13px; font-weight:650; letter-spacing:-.012em; color:var(--ink)}
@@ -2050,6 +2068,39 @@ const SYN = {
 };
 const tokMatch = (txt, t) => txt.includes(t) || (SYN[t] && txt.includes(SYN[t]));
 
+/* ---------- tolérance aux fautes de frappe ----------
+   Distance d'édition entre la saisie t et le DÉBUT du mot w : une lettre oubliée, en trop, fausse,
+   ou deux lettres inversées comptent pour 1. « Début » parce qu'on cherche en cours de frappe.
+   Renvoie max+1 dès que le seuil est dépassé (on ne calcule pas plus loin). */
+function distDebut(t, w, max){
+  const n = t.length, m = Math.min(w.length, n + max);
+  let av = null, pr = [], cu;
+  for(let j=0; j<=m; j++) pr[j] = j;
+  for(let i=1; i<=n; i++){
+    cu = [i]; let best = i;
+    for(let j=1; j<=m; j++){
+      let v = Math.min(pr[j]+1, cu[j-1]+1, pr[j-1] + (t[i-1]===w[j-1] ? 0 : 1));
+      if(i>1 && j>1 && t[i-1]===w[j-2] && t[i-2]===w[j-1]) v = Math.min(v, av[j-2]+1);
+      cu[j] = v; if(v < best) best = v;
+    }
+    if(best > max) return max+1;
+    av = pr; pr = cu;
+  }
+  return Math.min(...pr);
+}
+/* Tolérance légère : rien sous 5 lettres, 1 faute de 5 à 8, 2 au-delà. */
+const tolFrappe = n => n >= 9 ? 2 : n >= 5 ? 1 : 0;
+/* Un mot du texte commence-t-il « à peu près » comme la saisie ? La première lettre doit être juste :
+   c'est elle qu'on tape le moins souvent de travers, et elle écarte l'essentiel des faux amis. */
+function tokFlou(txt, t){
+  if(tokMatch(txt, t)) return true;
+  const tol = tolFrappe(t.length);
+  if(!tol || /[^a-z]/.test(t)) return false;      // ni les numéros, ni les adresses mail
+  for(const w of txt.split(/[^a-z0-9]+/))
+    if(w.length >= t.length - tol && w[0] === t[0] && distDebut(t, w, tol) <= tol) return true;
+  return false;
+}
+
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 
 /* ---------------- favoris : propres à chaque utilisateur ----------------
@@ -2242,6 +2293,15 @@ function structureService(contacts){
 /* ============================ recherche ============================ */
 function search(){
   const tokens = norm($('#q').value.trim()).split(/\s+/).filter(Boolean);
+  const r = chercher(tokens, tokMatch);
+  // rien trouvé à la lettre près : on réessaie en tolérant une faute de frappe
+  if(tokens.length && !r.results.length && !r.offm.length && tokens.some(t => tolFrappe(t.length))){
+    const f = chercher(tokens, tokFlou);
+    if(f.results.length || f.offm.length) return {...f, approx:true};
+  }
+  return r;
+}
+function chercher(tokens, tokMatch){
   const results = [];
   for(const j of DATA.juridictions){
     if(currentCat && j.categorie!==currentCat) continue;
@@ -2301,8 +2361,7 @@ window.setFicheDom = d => { ficheDom = d; render(); };
 window.addEventListener('popstate', ()=>{
   const m = location.hash.match(/^#f\/(.+)$/);
   ficheId = m ? m[1] : null;
-  const sp = location.hash.match(/^#sp\/([a-z]+)\/(.+)$/);
-  spState = (!ficheId && sp) ? {type:sp[1], nom:decodeURIComponent(sp[2]), loading:true} : null;
+  spState = ficheId ? null : spDepuisHash();
   if(spState) spResolve();
   render();
 });
@@ -2327,12 +2386,46 @@ function render(){
   renderList();
 }
 
-/* Itineraire : on delegue a l application de cartes du poste (Google Maps par le web, qui bascule
-   sur l app installee sur telephone). L adresse est envoyee telle quelle, elle suffit au geocodage. */
+/* ============================ ordinateur ou telephone ============================
+   On n appelle pas un numero depuis un ordinateur et on n y lance pas un itineraire : sur ordinateur,
+   numero et adresse se copient. Sur telephone, le numero s appelle ou se copie, l adresse s ouvre
+   dans l application de cartes ou se copie.
+   « Telephone » = le doigt est le pointeur principal (telephone, tablette). Un portable a ecran
+   tactile garde sa souris comme pointeur principal : il reste un ordinateur. Le navigateur d un
+   telephone qui se declarerait mal est rattrape par sa signature. */
+const MQ_DOIGT = matchMedia('(pointer: coarse)');
+const estTelephone = () => MQ_DOIGT.matches
+  || !!(navigator.userAgentData && navigator.userAgentData.mobile)
+  || /Android|iPhone|iPod/i.test(navigator.userAgent);
+let TACTILE = estTelephone();
+if(MQ_DOIGT.addEventListener) MQ_DOIGT.addEventListener('change', () => {
+  const t = estTelephone();
+  if(t !== TACTILE){ TACTILE = t; try{ render(); }catch(e){} }
+});
+const telHref = v => 'tel:' + (digits(v).length===10 ? '+33'+digits(v).slice(1) : digits(v));
+/* Numero : appel sur telephone ; copie au clic sur ordinateur (voir l ecouteur [data-copie]). */
+function lienTel(v){
+  return TACTILE
+    ? `<a class="v" href="${telHref(v)}">${esc(v)}</a>`
+    : `<a class="v" href="${telHref(v)}" data-copie="${esc(v)}" data-tip="Cliquer pour copier le numéro">${esc(v)}</a>`;
+}
+/* Itineraire : on delegue a l application de cartes du telephone (lien Google Maps, qui bascule
+   sur l application installee). L adresse est envoyee telle quelle, elle suffit au geocodage. */
 function btnItineraire(adresse){
   if(!adresse) return '';
   const u = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(adresse);
-  return `<a class="mini itin" href="${u}" target="_blank" rel="noopener" data-tip="Ouvrir l'itinéraire dans votre application de cartes">${icn('navig',12)} Itinéraire</a>`;
+  return `<a class="mini itin" href="${u}" target="_blank" rel="noopener">${icn('navig',12)} Itinéraire</a>`;
+}
+/* Boutons poses a cote d une adresse. Ordinateur : copier. Telephone : itineraire, puis copier.
+   « court » : variante des lignes serrees, ou le bouton n est pas colle a l adresse. */
+function actionsAdresse(adresse, court){
+  if(!adresse) return '';
+  const copie = court
+    ? (TACTILE
+        ? `<button class="mini" data-copie="${esc(adresse)}" aria-label="Copier l'adresse">${icn('copy',12)}</button>`
+        : `<button class="mini" data-copie="${esc(adresse)}" data-tip="Copier l'adresse">${icn('copy',11)} adresse</button>`)
+    : `<button class="mini" data-copie="${esc(adresse)}">${icn('copy',11)} copier</button>`;
+  return (TACTILE ? btnItineraire(adresse) : '') + copie;
 }
 
 /* ============================ recherche par COMMUNE ============================
@@ -2341,7 +2434,7 @@ function btnItineraire(adresse){
    juridictions competentes — en disant clairement qu aucune ne siege sur place quand c est le cas.
    On ajoute les services de securite de la commune (commissariat, police municipale, gendarmerie),
    lus en direct dans l annuaire de l administration : certains dossiers en ont besoin. */
-let COMMUNE_Q = null, COMMUNE_HTML = '', communeTimer = null;
+let COMMUNE_Q = null, COMMUNE_HTML = '', COMMUNE_SECU = null, communeTimer = null;
 const SECU_CACHE = new Map();
 const SECU_LBL = {commissariat_police:'Commissariat', police_municipale:'Police municipale', gendarmerie:'Gendarmerie'};
 
@@ -2371,27 +2464,32 @@ function competencesPourInsee(comp, citycode){
   return items;
 }
 
-/* Services de securite d une commune, par code INSEE (API DILA, CORS ouvert). */
+/* Services de securite d une commune, par code INSEE (API DILA, CORS ouvert).
+   On garde l enregistrement complet : chaque ligne ouvre sa fiche officielle, comme une juridiction
+   absente de l annuaire. */
+const SECU_PAR_ID = new Map();   // identifiant DILA -> service, pour l ouverture au clic
 async function secuCommune(insee){
   if(SECU_CACHE.has(insee)) return SECU_CACHE.get(insee);
   let out = [];
   try{
     const where = `(pivot like "commissariat_police" or pivot like "police_municipale" or pivot like "gendarmerie") and pivot like "${insee}"`;
-    const url = SP_API + '?limit=8&select=nom,pivot,telephone,adresse,adresse_courriel&where=' + encodeURIComponent(where);
+    const url = SP_API + '?limit=8&select=pivot,' + SP_CHAMPS + '&where=' + encodeURIComponent(where);
     const r = await fetch(url);
     if(r.ok){
       const d = await r.json();
       out = (d.results||[]).map(x=>{
-        const piv = (typeof x.pivot === 'string' ? JSON.parse(x.pivot||'[]') : (x.pivot||[]));
-        const tel = (typeof x.telephone === 'string' ? JSON.parse(x.telephone||'[]') : (x.telephone||[]));
-        const adr = (typeof x.adresse === 'string' ? JSON.parse(x.adresse||'[]') : (x.adresse||[]));
-        const a = adr[0]||{};
-        return {
-          nom: x.nom||'',
-          type: (piv[0]||{}).type_service_local || '',
-          tel: (tel[0]||{}).valeur || '',
+        const piv = spJ(x.pivot);
+        const a = spJ(x.adresse)[0]||{};
+        const fiche = spExtract(x);
+        const o = {
+          id: x.id||'', nom: x.nom||'',
+          type: (piv.find(p=>SECU_LBL[p.type_service_local])||piv[0]||{}).type_service_local || '',
+          tel: fiche.tels[0] || '',
           adresse: [a.numero_voie, a.code_postal, a.nom_commune].filter(Boolean).join(' '),
+          fiche, brut: x,
         };
+        if(o.id) SECU_PAR_ID.set(o.id, o);
+        return o;
       });
     }
   }catch(e){ out = []; }
@@ -2402,11 +2500,16 @@ async function secuCommune(insee){
 function secuHtml(liste){
   if(!liste.length) return '';
   const lignes = liste.map(x=>{
-    const tel = x.tel ? `<a class="v" href="tel:${digits(x.tel).length===10 ? '+33'+digits(x.tel).slice(1) : digits(x.tel)}">${esc(x.tel)}</a>` : '<span class="hint">numéro non publié</span>';
-    return `<div class="seculigne">
+    const tel = x.tel ? lienTel(x.tel) : '<span class="hint">numéro non publié</span>';
+    // déjà dans l'annuaire : on ouvre la fiche de l'annuaire ; sinon la fiche officielle
+    const cible = normVille(x.nom);
+    const local = DATA.juridictions.find(j => normVille(j.nom) === cible);
+    const go = local ? `closeTools();openFiche('${esc(local.id)}')` : x.id ? `openFicheSecu('${esc(x.id)}')` : '';
+    const btn = go ? `<span class="cfl" aria-hidden="true">${icn('right',14)}</span>` : '';
+    return `<div class="seculigne${go?' clic':''}"${go?` role="button" tabindex="0" onkeydown="clicClavier(event)" onclick="if(!event.target.closest('a,button')){${go}}"`:''}>
       <span class="secutype">${esc(SECU_LBL[x.type]||'Sécurité')}</span>
       <span class="secunom">${esc(x.nom)}${x.adresse?`<span class="hint"> · ${esc(x.adresse)}</span>`:''}</span>
-      ${tel}${x.adresse?btnItineraire(x.adresse):''}
+      ${tel}${actionsAdresse(x.adresse, true)}${btn}
     </div>`;
   }).join('');
   return `<div class="secubloc"><div class="secuhead">${icn('pin',12)} Police et gendarmerie de la commune
@@ -2416,12 +2519,16 @@ function secuHtml(liste){
 function communePaint(){
   const box = document.getElementById('communeBox');
   if(box) box.innerHTML = COMMUNE_HTML;
+  // police et gendarmerie arrivent après coup : on les repose à chaque affichage, sinon elles
+  // disparaissaient au retour d'une fiche (même saisie, bloc repeint depuis sa copie)
+  const sb2 = document.getElementById('secuBox');
+  if(sb2 && COMMUNE_SECU) sb2.innerHTML = secuHtml(COMMUNE_SECU);
 }
 
 function majCommune(q){
   const r = (q||'').trim();
   if(r === COMMUNE_Q){ communePaint(); return; }   // deja calcule pour cette saisie
-  COMMUNE_Q = r; COMMUNE_HTML = '';
+  COMMUNE_Q = r; COMMUNE_HTML = ''; COMMUNE_SECU = null;
   communePaint();
   clearTimeout(communeTimer);
   if(r.length < 3) return;
@@ -2432,12 +2539,21 @@ function majCommune(q){
    fin ignorés — « courcelles en bassee » doit retrouver « Courcelles-en-Bassée ». */
 function normCom(s){
   return norm(s).replace(/[’']/g,' ').replace(/[-–—]/g,' ')
-    .replace(/[.,;:!?…]+$/,'').replace(/\s+/g,' ').trim();
+    .replace(/[.,;:!?…]+$/,'').replace(/\s+/g,' ').trim()
+    .replace(/\bste\b\.?/g,'sainte').replace(/\bst\b\.?/g,'saint');   // « St Denis », « Ste-Geneviève »
+}
+/* « commissariat d'Aubervilliers », « gendarmerie de Provins » : c est la commune qu on cherche,
+   pas le mot. Sans mot de police ou de gendarmerie en tete, la saisie est rendue telle quelle. */
+function communeDeRequete(r){
+  const m = r.match(/^\s*(?:commissariats?|gendarmeries?|brigade|police)(?![a-zà-ÿ])(?:\s+(?:de\s+)?(?:police|gendarmerie|municipale|nationale)(?![a-zà-ÿ]))*\s*(?:(?:de|du|des)\s+|d['’]\s*)?(.*)$/i);
+  return m ? m[1].trim() : r;
 }
 async function communeChercher(r){
   try{
+    const rq = communeDeRequete(r);
+    if(rq.length < 3) return;
     // autocomplete=1 + plusieurs candidats : la frappe partielle suffit dès qu elle ne laisse qu une commune
-    const g = await fetch('https://data.geopf.fr/geocodage/search/?limit=8&autocomplete=1&type=municipality&q='+encodeURIComponent(r));
+    const g = await fetch('https://data.geopf.fr/geocodage/search/?limit=8&autocomplete=1&type=municipality&q='+encodeURIComponent(rq));
     if(!g.ok) return;
     const d = await g.json();
     if(COMMUNE_Q !== r) return;
@@ -2448,14 +2564,25 @@ async function communeChercher(r){
       cp: f.properties.postcode || '',
     })).filter(c => c.insee && !vus.has(c.insee) && vus.add(c.insee));
     if(!cands.length) return;
-    const nq = normCom(r);
+    const nq = normCom(rq);
     const exact = cands.filter(c => normCom(c.nom) === nq);
     const prefixe = cands.filter(c => normCom(c.nom).startsWith(nq));
-    let pick = exact[0] || (prefixe.length === 1 ? prefixe[0] : null);
-    if(!pick && /^\d{5}$/.test(r.trim())) pick = cands[0];
+    // plusieurs communes portent exactement ce nom (Saint-Denis…) : on les propose, on ne tranche pas
+    let pick = exact.length === 1 ? exact[0] : (!exact.length && prefixe.length === 1 ? prefixe[0] : null);
+    if(!pick && /^\d{5}$/.test(rq)) pick = cands[0];
+    // faute de frappe (« Garge les Gonesse », « Aubervilier ») : la commune la plus proche, si elle est seule
+    let proches = [];
+    if(!pick && !exact.length && !prefixe.length && tolFrappe(nq.length)){
+      const tol = tolFrappe(nq.length);
+      const notes = cands.map(c => { const n = normCom(c.nom); return {c, d: n[0] === nq[0] ? distDebut(nq, n, tol) : tol+1}; })
+        .filter(x => x.d <= tol);
+      const min = Math.min(...notes.map(x => x.d));
+      proches = notes.filter(x => x.d === min).map(x => x.c);
+      if(proches.length === 1) pick = proches[0];
+    }
     if(!pick){
       // plusieurs communes commencent par ce que vous tapez : on les propose au lieu de ne rien dire
-      const choix = (prefixe.length ? prefixe : cands).slice(0,6);
+      const choix = (exact.length > 1 ? exact : proches.length ? proches : prefixe.length ? prefixe : cands).slice(0,6);
       if(choix.length < 2 || nq.length < 3) return;
       COMMUNE_HTML = `<div class="communebox"><div class="hint commlead">Communes correspondantes :</div>
         <div class="commsugg">${choix.map(c=>`<button class="commchip" onclick="choisirCommune('${c.insee}','${esc(c.nom).replace(/'/g,"&#39;")}','${c.cp}')">${
@@ -2483,6 +2610,7 @@ async function communeChercher(r){
     communePaint();
     const secu = await secuCommune(insee);
     if(COMMUNE_Q !== r) return;
+    COMMUNE_SECU = secu;
     const sb2 = document.getElementById('secuBox');
     if(sb2) sb2.innerHTML = secuHtml(secu);
   }catch(e){ /* le bloc commune est un bonus : jamais bloquant */ }
@@ -2504,8 +2632,10 @@ window.choisirCommune = async (insee, nom, cp) => {
     ${compCard(COMP_LAST, null, true)}
     <div id="secuBox"></div>
   </div>`;
+  COMMUNE_SECU = null;
   communePaint();
   const secu = await secuCommune(insee);
+  COMMUNE_SECU = secu;
   const sb2 = document.getElementById('secuBox');
   if(sb2) sb2.innerHTML = secuHtml(secu);
 };
@@ -2572,7 +2702,7 @@ async function majDataInfo(){
 
 /* ---------- vue liste ---------- */
 function renderList(){
-  const {results, tokens, offm} = search();
+  const {results, tokens, offm, approx} = search();
   const offIdx = (offm||[]).filter(i=>!offJurMatch(OFF.j[i])).slice(0,12);
   const offHtml = offIdx.length
     ? `<div class="cathead">Annuaire officiel <span class="cnt">· juridictions absentes de votre annuaire</span></div>
@@ -2580,7 +2710,7 @@ function renderList(){
     : '';
   const V = $('#view');
   $('#stats').textContent = tokens.length||currentCat||browseAll ?
-    `${results.length} juridiction${results.length>1?'s':''} — cliquez sur une fiche pour l'ouvrir` : '';
+    `${results.length} juridiction${results.length>1?'s':''} — ${approx ? 'orthographe approchante' : "cliquez sur une fiche pour l'ouvrir"}` : '';
   if(!tokens.length && !currentCat && !browseAll){
     // Accueil : on ne deverse plus toutes les fiches. Trois portes d'entree,
     // la recherche restant l'element central (mise en forme par body.accueil).
@@ -2856,8 +2986,7 @@ function renderFiche(j){
           ${j.adresse?`<div class="fblock" id="fadr">
             <h4>Adresse</h4>
             <div class="fadr">${icn('pin',13)}<div>${esc(j.adresse)}
-              <button class="mini" onclick="copyVal('${esc(j.adresse)}')">${icn('copy',11)} copier</button>
-              ${btnItineraire(j.adresse)}</div></div>
+              ${actionsAdresse(j.adresse)}</div></div>
           </div>`:`<div class="fblock" id="fadr"></div>`}
           <div id="fhoraires"></div>
         </div>
@@ -3079,8 +3208,7 @@ function renderEntry(j, s, e){
 }
 
 function renderChan(c){
-  const href = c.type==='email' ? 'mailto:'+c.valeur :
-    'tel:'+(digits(c.valeur).length===10 ? '+33'+digits(c.valeur).slice(1) : digits(c.valeur));
+  const href = c.type==='email' ? 'mailto:'+c.valeur : telHref(c.valeur);
   const tico = c.type==='email' ? icn('mail',13) : c.type==='fax' ? icn('fax',13) : icn('phone',13);
   let badge = '';
   const nOk = cOk(c), nKo = cKo(c), lOk = cLastOk(c);
@@ -3108,10 +3236,12 @@ function renderChan(c){
   const drag = editMode ? ` draggable="true" ondragstart="dragC(event,'${c.id}')" title="Glissez vers un autre bureau ou service"` : '';
   return `<div class="chan ${isDead(c)?'dead':''}" id="ct-${c.id}"${drag}>
     <span class="tico ${c.type}">${tico}</span>
-    <a class="v" href="${href}" ${c.type==='fax'?'onclick="return false"':''}>${esc(c.valeur)}</a>
+    ${c.type==='tel' ? lienTel(c.valeur)
+      : `<a class="v" href="${href}" ${c.type==='fax'?'onclick="return false"':''}>${esc(c.valeur)}</a>`}
     ${badge}${info}
     <div class="acts">
-      ${c.type!=='tel' ? `<button class="abtn ghost" title="Copier" onclick="copyVal('${esc(c.valeur)}')">${icn('copy',13)}</button>` : ''}
+      ${c.type!=='tel' ? `<button class="abtn ghost" title="Copier" onclick="copyVal('${esc(c.valeur)}')">${icn('copy',13)}</button>`
+        : TACTILE ? `<button class="abtn" title="Copier" data-copie="${esc(c.valeur)}">${icn('copy',13)}</button>` : ''}
       ${modifMode && estProp() ? `<button class="abtn ghost" title="Modifier" onclick="openEdit('${c.id}')">${icn('pen',13)}</button>
       <button class="abtn ghost" title="Supprimer" onclick="delContact('${c.id}')">${icn('trash',13)}</button>` : ''}
       ${c.type==='tel' ? `<button class="abtn rok" title="Ça a répondu" onclick="rate('${c.id}',1)">${icn('check',13)}</button>
@@ -3180,6 +3310,13 @@ window.toggleFiltres = () => {
 };
 window.tgl = (id, cur) => { openState[id] = !cur; render(); };
 window.copyVal = v => { navigator.clipboard?.writeText(v).then(()=>toast('Copié : '+v)); };
+// La valeur voyage dans un attribut, pas dans du code : une adresse avec apostrophe se copie aussi.
+document.addEventListener('click', e => {
+  const el = e.target.closest && e.target.closest('[data-copie]');
+  if(!el) return;
+  e.preventDefault();
+  copyVal(el.dataset.copie);
+});
 
 function findContact(id){
   for(const j of DATA.juridictions) for(const s of j.services)
@@ -3404,15 +3541,17 @@ const COMP_LBL = {CA:"Cour d'appel", TJ:'Tribunal judiciaire',
 function compCard(c, curId, inPanel){
   const cells = c.items.map((x,i)=>{
     const here = curId && x.jurId===curId;
-    const action = here
-      ? `<span class="chere">${icn('check',11)} fiche affichée</span>`
-      : x.jurId
-        ? `<button class="cgo" onclick="closeTools();openFiche('${x.jurId}')">ouvrir la fiche ${icn('right',11)}</button>`
-        : `<button class="cgo" onclick="openCompSP(${i})" title="Pas de fiche dans l'annuaire — coordonnées officielles service-public.fr">fiche officielle ${icn('right',11)}</button>`;
-    return `<div class="compcell ${here?'here':''}">
+    if(here) return `<div class="compcell here">
       <span class="cl">${COMP_LBL[x.type]||x.type}</span>
       <span class="cn">${esc(x.nom)}</span>
-      ${action}</div>`;
+      <span class="chere">${icn('check',11)} fiche affichée</span></div>`;
+    // l'étiquette entière ouvre la fiche : celle de l'annuaire, sinon la fiche officielle
+    const go = x.jurId ? `closeTools();openFiche('${x.jurId}')` : `openCompSP(${i})`;
+    return `<div class="compcell clic" role="button" tabindex="0" onclick="${go}" onkeydown="clicClavier(event)"${
+        x.jurId ? '' : ` data-tip="Pas de fiche dans votre annuaire — fiche officielle service-public.fr"`}>
+      <span class="cl">${COMP_LBL[x.type]||x.type}${x.jurId ? '' : `<span class="coff">officiel</span>`}</span>
+      <span class="cn">${esc(x.nom)}</span>
+      <span class="cfl" aria-hidden="true">${icn('right',14)}</span></div>`;
   }).join('');
   const close = inPanel ? '' :
     `<button class="mini" title="Masquer" onclick="COMP_LAST=null;render()">${icn('x',12)}</button>`;
@@ -3422,6 +3561,11 @@ function compCard(c, curId, inPanel){
     <div class="compgrid">${cells}</div>
   </div>`;
 }
+/* Entrée ou Espace sur un élément cliquable qui n'est pas un bouton */
+window.clicClavier = e => {
+  if(e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault(); e.currentTarget.click();
+};
 window.openCompSP = i => {
   const x = COMP_LAST && COMP_LAST.items[i];
   if(x) openFicheSP(x.key, x.nom);
@@ -3435,9 +3579,23 @@ const SP_API = 'https://api-lannuaire.service-public.fr/api/explore/v2.1/catalog
 const SP_PIVOT = {tj:'tgi', ca:'cour_appel', tprx:'ti', cph:'prudhommes', commerce:'tribunal_commerce', ta:'ta', caa:'caa'};
 const SP_TYPE_LBL = {tj:'Tribunal judiciaire', ca:"Cour d'appel", tprx:'Tribunal de proximité',
   cph:"Conseil de prud'hommes", commerce:'Tribunal de commerce',
-  ta:'Tribunal administratif', caa:"Cour administrative d'appel"};
-const SP_BADGE = {tj:'tj', ca:'ca', tprx:'tj', cph:'autre', commerce:'commerce', ta:'autre', caa:'ca'};
-const SP_BADGE_LBL = {tj:'TJ', ca:'CA', tprx:'Prox.', cph:'CPH', commerce:'T.Com', ta:'TA', caa:'CAA'};
+  ta:'Tribunal administratif', caa:"Cour administrative d'appel",
+  commissariat:'Commissariat', polmun:'Police municipale', gendarmerie:'Gendarmerie'};
+const SP_BADGE = {tj:'tj', ca:'ca', tprx:'tj', cph:'autre', commerce:'commerce', ta:'autre', caa:'ca',
+  commissariat:'commissariat', polmun:'commissariat', gendarmerie:'commissariat'};
+const SP_BADGE_LBL = {tj:'TJ', ca:'CA', tprx:'Prox.', cph:'CPH', commerce:'T.Com', ta:'TA', caa:'CAA',
+  commissariat:'Police', polmun:'Police mun.', gendarmerie:'Gendarmerie'};
+/* Police et gendarmerie : hors du dataset embarqué, lues en direct. Leur fiche officielle est désignée
+   par l'identifiant de l'annuaire de l'administration (le nom seul ne suffit pas à la retrouver). */
+const SP_SECU = {commissariat_police:'commissariat', police_municipale:'polmun', gendarmerie:'gendarmerie'};
+const SP_PAR_ID = new Set(Object.values(SP_SECU));
+const SP_CHAMPS = 'id,nom,adresse,telephone,adresse_courriel,plage_ouverture,site_internet,url_service_public,partenaire_date_modification,date_modification';
+function spDepuisHash(){
+  const sp = location.hash.match(/^#sp\/([a-z]+)\/(.+)$/);
+  if(!sp) return null;
+  const v = decodeURIComponent(sp[2]);
+  return SP_PAR_ID.has(sp[1]) ? {type:sp[1], id:v, nom:'', loading:true} : {type:sp[1], nom:v, loading:true};
+}
 const SP_TTL = 7*24*3600*1000;   // cache local : 7 jours
 const spJ = s => { try{ return JSON.parse(s||'null')||[]; }catch(e){ return []; } };
 function spCacheGet(k){
@@ -3497,7 +3655,7 @@ async function spLookup(type, nom){
   if(hit) return hit.v ? spExtract(hit.v) : null;
   const q = (SP_TYPE_LBL[type]+' '+normVille(nom)).replace(/"/g,' ');
   const url = SP_API+'?limit=20'
-    +'&select=id,nom,adresse,telephone,adresse_courriel,plage_ouverture,site_internet,url_service_public,partenaire_date_modification,date_modification'
+    +'&select='+SP_CHAMPS
     +'&where='+encodeURIComponent(`pivot like "${pivot}" and search(nom, "${q}")`);
   let rec;
   try{
@@ -3514,16 +3672,29 @@ async function spLookup(type, nom){
   return rec ? spExtract(rec) : null;
 }
 
+/* fiche officielle retrouvée par son identifiant (police, gendarmerie) ; cache local 7 jours */
+async function spLookupId(id){
+  const hit = spCacheGet('id/'+id);
+  if(hit && hit.v) return spExtract(hit.v);
+  try{
+    const r = await fetch(SP_API+'?limit=1&select='+SP_CHAMPS
+      +'&where='+encodeURIComponent(`id="${String(id).replace(/"/g,'')}"`));
+    if(!r.ok) return null;
+    const rec = ((await r.json()).results||[])[0];
+    if(rec) spCachePut('id/'+id, rec);
+    return rec ? spExtract(rec) : null;
+  }catch(e){ return null; }
+}
+
 /* pastille de contact (sans notation : donnée officielle, pas un contact de l'annuaire) */
 function spChan(type, v, blank){
-  const href = type==='email' ? 'mailto:'+v
-    : type==='web' ? v
-    : 'tel:'+(digits(v).length===10 ? '+33'+digits(v).slice(1) : digits(v));
+  const href = type==='email' ? 'mailto:'+v : type==='web' ? v : telHref(v);
   const ico = type==='email' ? 'mail' : type==='web' ? 'globe' : 'phone';
   const lbl = type==='web' ? v.replace(/^https?:\/\/(www\.)?/,'').replace(/\/$/,'') : v;
   return `<div class="chan"><span class="tico ${type==='web'?'fax':type}">${icn(ico,13)}</span>
-    <a class="v" href="${esc(href)}"${type==='web'||blank?' target="_blank" rel="noopener"':''}>${esc(lbl)}</a>
-    <div class="acts"><button class="abtn ghost" title="Copier" onclick="copyVal('${esc(v)}')">${icn('copy',13)}</button></div>
+    ${type==='tel' ? lienTel(v)
+      : `<a class="v" href="${esc(href)}"${type==='web'||blank?' target="_blank" rel="noopener"':''}>${esc(lbl)}</a>`}
+    <div class="acts"><button class="abtn ghost" title="Copier" data-copie="${esc(v)}">${icn('copy',13)}</button></div>
   </div>`;
 }
 /* Le site officiel n'est pas une coordonnée qu'on recopie ou qu'on compose :
@@ -3592,7 +3763,7 @@ function spHoursHtml(d){
 /* ---------- fiche générée à la volée (juridiction absente de l'annuaire) ---------- */
 function spResolve(){
   const st = spState; if(!st) return;
-  spLookup(st.type, st.nom).then(d=>{
+  (st.id ? spLookupId(st.id) : spLookup(st.type, st.nom)).then(d=>{
     if(spState!==st) return;
     st.loading = false; st.data = d;
     render();
@@ -3607,8 +3778,22 @@ window.openFicheSP = (type, nom) => {
   spResolve();
 };
 
+/* police, gendarmerie : fiche officielle ouverte depuis le bloc « commune » */
+window.openFicheSecu = id => {
+  const x = SECU_PAR_ID.get(id);
+  if(!x) return;
+  closeTools();
+  const type = SP_SECU[x.type] || 'commissariat';
+  spCachePut('id/'+id, x.brut);   // retour arrière et rechargement sans réseau
+  ficheId = null; mapState = null;
+  spState = {type, id, nom:x.nom, loading:false, data:x.fiche};
+  history.pushState(null,'','#sp/'+type+'/'+encodeURIComponent(id));
+  render(); window.scrollTo(0,0);
+};
+
 function renderFicheSP(){
   const st = spState;
+  const secu = SP_PAR_ID.has(st.type);
   $('#stats').textContent = '';
   const d = st.data;
   let body;
@@ -3616,9 +3801,9 @@ function renderFicheSP(){
     body = `<div class="vide">Recherche dans l'annuaire officiel…</div>`;
   } else if(!d){
     body = `<div class="vide"><div class="big">${icn('search',34)}</div>
-      Juridiction introuvable dans l'annuaire officiel.<br><br>
+      ${secu?'Service':'Juridiction'} introuvable dans l'annuaire officiel.<br><br>
       <a class="btn primary" style="text-decoration:none" target="_blank" rel="noopener"
-        href="https://lannuaire.service-public.gouv.fr/recherche?whoWhat=${encodeURIComponent(st.nom)}">
+        href="https://lannuaire.service-public.gouv.fr/${st.nom?'recherche?whoWhat='+encodeURIComponent(st.nom):''}">
         Chercher sur lannuaire.service-public.gouv.fr</a></div>`;
   } else {
     const chans = d.tels.map(t=>spChan('tel',t)).join('')
@@ -3633,12 +3818,12 @@ function renderFicheSP(){
           <div style="padding:2px 17px 13px">
             ${spHoursHtml(d)}
             <div class="spfoot">Source : <a href="${esc(d.url)}" target="_blank" rel="noopener">lannuaire.service-public.gouv.fr</a>
-              — données du ministère de la Justice${d.maj?`, mises à jour le ${esc(d.maj)}`:''}.</div>
+              — ${secu?"annuaire de l'administration":'données du ministère de la Justice'}${d.maj?`, ${secu?'mis':'mises'} à jour le ${esc(d.maj)}`:''}.</div>
           </div>
         </div>
       </section>`;
   }
-  const nom = d ? d.nom : st.nom;
+  const nom = d ? d.nom : (st.nom || SP_TYPE_LBL[st.type] || '');
   $('#view').innerHTML = `
     <div class="fhead">
       <div class="row1">
@@ -3646,7 +3831,7 @@ function renderFicheSP(){
         <h2>${esc(nom)}</h2>
         <span class="badge b-${SP_BADGE[st.type]||'autre'}">${SP_BADGE_LBL[st.type]||st.type}</span>
       </div>
-      ${d&&d.adresse?`<div class="adr">${icn('pin',11)} ${esc(d.adresse)} <button class="mini" onclick="copyVal('${esc(d.adresse)}')">${icn('copy',11)} copier</button></div>`:''}
+      ${d&&d.adresse?`<div class="adr">${icn('pin',11)} ${esc(d.adresse)} ${actionsAdresse(d.adresse)}</div>`:''}
       <div class="facts">
         <span class="mini" style="cursor:default; color:var(--ko); background:var(--ko-bg); border-color:color-mix(in srgb, var(--ko) 25%, transparent)">${icn('scale',13)} Fiche générée depuis l'annuaire officiel — pas encore dans votre annuaire</span>
         ${d?`<button class="mini" onclick="spAdd()">${icn('plus',13)} Ajouter à l'annuaire</button>`:''}
@@ -3710,7 +3895,7 @@ function spFillBlock(j){
     if(!adr.innerHTML.trim() && d.adresse)
       adr.innerHTML = `<h4>Adresse</h4>
         <div class="fadr">${icn('pin',13)}<div>${esc(d.adresse)}
-          <button class="mini" onclick="copyVal('${esc(d.adresse)}')">${icn('copy',11)} copier</button></div></div>`;
+          ${actionsAdresse(d.adresse)}</div></div>`;
 
     const chans = d.tels.map(t=>spChan('tel',t)).join('')
       + d.mails.map(m=>spChan('email',m)).join('');
@@ -5634,8 +5819,7 @@ document.getElementById('btnWlAdd').addEventListener('click', ()=>sbWlAdd());
   await load();
   const m = location.hash.match(/^#f\/(.+)$/);
   if(m && DATA.juridictions.some(j=>j.id===m[1])) ficheId = m[1];
-  const sp = location.hash.match(/^#sp\/([a-z]+)\/(.+)$/);
-  if(!ficheId && sp){ spState = {type:sp[1], nom:decodeURIComponent(sp[2]), loading:true}; spResolve(); }
+  if(!ficheId){ spState = spDepuisHash(); if(spState) spResolve(); }
   // raccourci de l'application installée : #carte ouvre directement la fenêtre
   if(location.hash==='#carte'){ history.replaceState(null,'',location.pathname+location.search);
     setTimeout(()=>openCarte(), 60); }
