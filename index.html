@@ -5476,6 +5476,7 @@ applyTri();
 document.getElementById('triContacts').addEventListener('change', e => {
   localStorage.setItem(LS_TRI, e.target.value);
   render();
+  prefsNoter();
 });
 const LS_UI = 'juritel.uiscale';
 function applyUiScale(){
@@ -5489,6 +5490,7 @@ applyUiScale();
 document.getElementById('uiScale').addEventListener('change', e => {
   localStorage.setItem(LS_UI, e.target.value);
   applyUiScale();
+  prefsNoter();
 });
 const LS_THEME = 'juritel.theme';
 function currentTheme(){
@@ -5509,7 +5511,52 @@ document.getElementById('btntheme').addEventListener('click', ()=>{
   localStorage.setItem(LS_THEME, next);
   applyTheme();
   toast('Thème '+(next==='dark' ? 'sombre' : 'clair'));
+  prefsNoter();
 });
+
+/* ---------- réglages synchronisés entre les appareils d'un même compte ----------
+   Thème, taille d'affichage, tri des interlocuteurs : un seul jeu de réglages par compte,
+   dans la table « preferences ». Le plus récent l'emporte (heure de la dernière modification).
+   Un nouveau réglage à synchroniser s'ajoute simplement à PREFS_SYNC.
+   La connexion Google Drive reste propre à chaque appareil : ses jetons ne voyagent pas. */
+const PREFS_SYNC = {theme: LS_THEME, uiscale: LS_UI, tri: LS_TRI};
+const LS_PREFS_MAJ = 'juritel.prefsMaj';
+function prefsLocales(){
+  const d = {};
+  for(const [k, cle] of Object.entries(PREFS_SYNC)){ const v = localStorage.getItem(cle); if(v !== null) d[k] = v; }
+  return d;
+}
+function prefsAppliquer(d){
+  for(const [k, cle] of Object.entries(PREFS_SYNC)){
+    if(typeof d[k] === 'string') try{ localStorage.setItem(cle, d[k]); }catch(e){}
+  }
+  applyTheme(); applyUiScale(); applyTri(); render();
+}
+async function prefsNoter(){
+  const maj = Date.now();
+  try{ localStorage.setItem(LS_PREFS_MAJ, String(maj)); }catch(e){}
+  if(!sb || !sbUser || !sbAdmis) return;
+  try{
+    await sb.from('preferences').upsert({email: (sbUser.email||'').toLowerCase(),
+      donnees: prefsLocales(), maj: new Date(maj).toISOString()});
+  }catch(e){}
+}
+async function prefsCharger(){
+  if(!sb || !sbUser || !sbAdmis) return;
+  try{
+    const {data, error} = await sb.from('preferences').select('donnees,maj').maybeSingle();
+    if(error) return;                                  // table absente : l'appareil fait foi
+    const local = +(localStorage.getItem(LS_PREFS_MAJ) || 0);
+    const distant = data ? Date.parse(data.maj) || 0 : 0;
+    if(data && distant > local){
+      try{ localStorage.setItem(LS_PREFS_MAJ, String(distant)); }catch(e){}
+      if(JSON.stringify(data.donnees || {}) !== JSON.stringify(prefsLocales())) prefsAppliquer(data.donnees || {});
+    } else if(local > distant){
+      await sb.from('preferences').upsert({email: (sbUser.email||'').toLowerCase(),
+        donnees: prefsLocales(), maj: new Date(local).toISOString()});
+    }
+  }catch(e){}
+}
 
 
 /* ---------- partage de la base entre comptes Google ---------- */
@@ -5632,7 +5679,7 @@ async function sbGateUpdate(){
   }
   gate.classList.add('off');
   if(horsLigne){ sbState('', 'hors ligne'); return; }
-  sbPull().then(() => { sbVotesCharger(); favCharger(); recentsCharger(); });
+  sbPull().then(() => { sbVotesCharger(); favCharger(); recentsCharger(); prefsCharger(); });
   sbNotifDemandes();
 }
 
@@ -5901,7 +5948,7 @@ async function sbInit(){
   sbUser = session ? session.user : null;
   await sbGateUpdate();
   document.addEventListener('visibilitychange', ()=>{
-    if(!document.hidden && sbAdmis && !sbBusy){ sbPull(); recentsCharger(); }
+    if(!document.hidden && sbAdmis && !sbBusy){ sbPull(); recentsCharger(); favCharger(); prefsCharger(); }
   });
   setInterval(()=>{ if(sbAdmis && !sbBusy && !document.hidden) sbPull(); }, 5*60*1000);
 }

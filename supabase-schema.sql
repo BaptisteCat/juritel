@@ -223,3 +223,37 @@ create policy "recents retrait"
 grant select, insert, update, delete on public.recents to authenticated;
 
 create index if not exists recents_email_vu_idx on public.recents (email, vu desc);
+
+
+-- ---------------------------------------------------------------------
+--  6. PRÉFÉRENCES — réglages du compte, synchronisés entre les appareils
+--     Une ligne par compte : thème, taille d'affichage, tri des
+--     interlocuteurs… (objet JSON libre, complété au fil des réglages).
+--     « maj » départage deux appareils : le plus récent l'emporte.
+-- ---------------------------------------------------------------------
+create table if not exists public.preferences (
+  email   text        primary key default lower(auth.jwt() ->> 'email'),
+  donnees jsonb       not null default '{}'::jsonb,
+  maj     timestamptz not null default now()
+);
+
+alter table public.preferences enable row level security;
+
+drop policy if exists "preferences lecture" on public.preferences;
+create policy "preferences lecture"
+  on public.preferences for select
+  using (email = lower(auth.jwt() ->> 'email'));
+
+drop policy if exists "preferences ajout" on public.preferences;
+create policy "preferences ajout"
+  on public.preferences for insert
+  with check (est_admis() and email = lower(auth.jwt() ->> 'email'));
+
+-- nécessaire à l'upsert du client
+drop policy if exists "preferences maj" on public.preferences;
+create policy "preferences maj"
+  on public.preferences for update
+  using      (email = lower(auth.jwt() ->> 'email'))
+  with check (email = lower(auth.jwt() ->> 'email'));
+
+grant select, insert, update on public.preferences to authenticated;
