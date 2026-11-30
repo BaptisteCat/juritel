@@ -2586,7 +2586,7 @@ async function communeChercher(r){
     if(!items.length) return;
     const surPlace = DATA.juridictions.filter(j => normCom(normVille(j.nom)) === nn);
     const tj = items.find(x=>x.type==='TJ');
-    COMP_LAST = {adresse: nom + (cp?' ('+cp+')':''), items, tjId: tj && tj.jurId};
+    COMP_LAST = {adresse: nom + (cp?' ('+cp+')':''), items, tjId: tj && tj.jurId, src:'commune'};
     const phrase = surPlace.length
       ? `${surPlace.length} juridiction${surPlace.length>1?'s siègent':' siège'} à ${esc(nom)}. Juridictions compétentes pour cette commune :`
       : `Aucune juridiction ne siège à ${esc(nom)} : voici les juridictions <b>compétentes</b> pour cette commune.`;
@@ -2613,7 +2613,7 @@ window.choisirCommune = async (insee, nom, cp) => {
   const nn = normCom(nom);
   const surPlace = DATA.juridictions.filter(j => normCom(normVille(j.nom)) === nn);
   const tj = items.find(x=>x.type==='TJ');
-  COMP_LAST = {adresse: nom + (cp?' ('+cp+')':''), items, tjId: tj && tj.jurId};
+  COMP_LAST = {adresse: nom + (cp?' ('+cp+')':''), items, tjId: tj && tj.jurId, src:'commune'};
   COMMUNE_HTML = `<div class="communebox">
     <div class="hint commlead">${surPlace.length
       ? `${surPlace.length} juridiction${surPlace.length>1?'s siègent':' siège'} à ${esc(nom)}. Juridictions compétentes pour cette commune :`
@@ -2709,7 +2709,7 @@ function renderList(){
   }
   const qbrut = $('#q').value.trim();
   if(!results.length){
-    V.innerHTML = communeBox() + (offHtml || `<div class="vide"><div class="big">${icn('search',34)}</div>Aucun résultat.<br><br>
+    V.innerHTML = offHtml ? offHtml + communeBox() : communeBox() + (`<div class="vide"><div class="big">${icn('search',34)}</div>Aucun résultat.<br><br>
       <button class="btn primary" onclick="openAdd()">＋ Ajouter ce contact</button></div>`);
     majCommune(qbrut);
     return;
@@ -2745,7 +2745,7 @@ function renderList(){
     const totalMatched = withHits.reduce((n,r)=>n+r.hits.reduce((m,h)=>m+h.cts.length,0),0);
     if(withHits.length && results.length<=12 && totalMatched<=80){
       for(const r of results) html += r.hits ? suggInline(r) : suggJur(r);
-      V.innerHTML = communeBox() + html + offHtml;
+      V.innerHTML = html + offHtml + communeBox();
   majCommune(qbrut);
       return;
     }
@@ -2767,7 +2767,9 @@ function renderList(){
         html += `<button class="more" onclick="shownCards+=80;render()">Afficher ${contentRes.length-shownCards} fiches de plus</button>`;
     }
   }
-  V.innerHTML = communeBox() + html + offHtml;
+  // ce qui correspond à la saisie (juridiction, pôle, chambre, contact) d'abord ; la compétence
+  // territoriale de la commune homonyme ensuite
+  V.innerHTML = html + offHtml + communeBox();
   majCommune(qbrut);
 }
 
@@ -2992,7 +2994,8 @@ function renderFiche(j){
   }
   if(!blocks) blocks = `<div class="vide">Aucun service dans cette catégorie.</div>`;
   let band = '';
-  if(COMP_LAST && COMP_LAST.tjId===j.id){
+  // bandeau gardé pour l'outil « Juridiction compétente », pas pour le bloc commune de la recherche
+  if(COMP_LAST && COMP_LAST.src!=='commune' && COMP_LAST.tjId===j.id){
     band = compCard(COMP_LAST, j.id, false);
   }
   $('#view').innerHTML = `
@@ -3576,7 +3579,7 @@ function compCard(c, curId, inPanel){
     const go = x.jurId ? `closeTools();openFiche('${x.jurId}')` : `openCompSP(${i})`;
     return `<div class="compcell clic" role="button" tabindex="0" onclick="${go}" onkeydown="clicClavier(event)"${
         x.jurId ? '' : ` data-tip="Pas de fiche dans votre annuaire — fiche officielle service-public.fr"`}>
-      <span class="cl">${COMP_LBL[x.type]||x.type}${x.jurId ? '' : `<span class="coff">officiel</span>`}</span>
+      <span class="cl">${COMP_LBL[x.type]||x.type}</span>
       <span class="cn">${esc(x.nom)}</span>
       <span class="cfl" aria-hidden="true">${icn('right',14)}</span></div>`;
   }).join('');
@@ -3862,7 +3865,7 @@ function renderFicheSP(){
       </div>
       ${d&&d.adresse?`<div class="adr">${icn('pin',11)} ${esc(d.adresse)} ${actionsAdresse(d.adresse)}</div>`:''}
       <div class="facts">
-        <span class="mini" style="cursor:default; color:var(--ko); background:var(--ko-bg); border-color:color-mix(in srgb, var(--ko) 25%, transparent)">${icn('scale',13)} Fiche générée depuis l'annuaire officiel — pas encore dans votre annuaire</span>
+        <span class="mini" style="cursor:default; color:var(--ko); background:var(--ko-bg); border-color:color-mix(in srgb, var(--ko) 25%, transparent)">${icn('scale',13)} Source : Service public</span>
         ${d?`<button class="mini" onclick="spAdd()">${icn('plus',13)} Ajouter à l'annuaire</button>`:''}
       </div>
     </div>
