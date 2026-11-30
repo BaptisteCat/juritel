@@ -179,3 +179,47 @@ grant select, insert, update, delete on public.favoris to authenticated;
 -- select * from public.votes_resume() limit 5;
 -- select * from public.favoris;
 -- select id, email, cree, etat from public.propositions order by cree desc;
+
+
+-- ---------------------------------------------------------------------
+--  5. RÉCENTS — fiches consultées, synchronisées entre les appareils
+--     Une ligne par (compte, fiche), datée de la dernière consultation.
+--     Le client n'en garde que les 8 dernières et efface les plus anciennes.
+--     « donnees » décrit la fiche (annuaire ou service public) pour la
+--     rouvrir ; aucune coordonnée n'y est copiée.
+-- ---------------------------------------------------------------------
+create table if not exists public.recents (
+  email   text        not null default lower(auth.jwt() ->> 'email'),
+  cle     text        not null,
+  donnees jsonb       not null,
+  vu      timestamptz not null default now(),
+  primary key (email, cle)
+);
+
+alter table public.recents enable row level security;
+
+drop policy if exists "recents lecture" on public.recents;
+create policy "recents lecture"
+  on public.recents for select
+  using (email = lower(auth.jwt() ->> 'email'));
+
+drop policy if exists "recents ajout" on public.recents;
+create policy "recents ajout"
+  on public.recents for insert
+  with check (est_admis() and email = lower(auth.jwt() ->> 'email'));
+
+-- nécessaire à l'upsert du client
+drop policy if exists "recents maj" on public.recents;
+create policy "recents maj"
+  on public.recents for update
+  using      (email = lower(auth.jwt() ->> 'email'))
+  with check (email = lower(auth.jwt() ->> 'email'));
+
+drop policy if exists "recents retrait" on public.recents;
+create policy "recents retrait"
+  on public.recents for delete
+  using (email = lower(auth.jwt() ->> 'email'));
+
+grant select, insert, update, delete on public.recents to authenticated;
+
+create index if not exists recents_email_vu_idx on public.recents (email, vu desc);

@@ -150,9 +150,13 @@ header{
 }
 .logo:hover{transform:scale(1.06) rotate(-2deg); box-shadow:0 6px 20px var(--glow)}
 .titrebar h1{
-  font-size:16.5px; font-weight:750; letter-spacing:-.02em; flex:1; min-width:0; cursor:pointer;
+  /* même didone que le grand titre de l'accueil */
+  font-family:'Bodoni Moda',Didot,'Bodoni MT','Times New Roman',serif;
+  font-size:20px; font-weight:700; letter-spacing:-.012em; line-height:1.1; color:var(--grad-a);
+  flex:1; min-width:0; cursor:pointer;
 }
 .titrebar h1 small{display:block; font-size:11.5px; font-weight:500; color:var(--ink-3);
+  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Roboto,sans-serif;
   letter-spacing:-.005em; margin-top:1px;
   /* une seule ligne : sur mobile la place est comptée entre logo et boutons */
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
@@ -2864,8 +2868,10 @@ window.openFicheSvc = (jid, sid) => {
 
 /* ruban d'accès rapide : rien à afficher tant qu'aucun favori n'est posé */
 /* ---------------- récents : fiches consultées, propres à chaque compte ----------------
-   Gardés dans ce navigateur, sous une clé par compte : deux personnes qui partagent un poste
-   ne voient pas les fiches l'une de l'autre. Fiches de l'annuaire et fiches officielles. */
+   Gardés dans ce navigateur, sous une clé par compte (deux personnes qui partagent un poste ne
+   voient pas les fiches l'une de l'autre), et synchronisés entre les appareils du compte par la
+   table « recents » (comme les favoris). Sans la table, ils restent sur l'appareil.
+   Chaque entrée porte v, l'heure de consultation : c'est elle qui départage deux appareils. */
 const RECENTS_MAX = 8;
 const cleRecents = () => 'juritel.recents.' + ((sbUser && sbUser.id) || 'local');
 function recentsLire(){
@@ -2877,12 +2883,54 @@ function recentsEcrire(l){ try{ localStorage.setItem(cleRecents(), JSON.stringif
 const recentCle = r => r.k === 'f' ? 'f:' + r.id : 'sp:' + r.t + ':' + (r.id || r.nom);
 function recentNoter(r){
   const c = recentCle(r);
-  const l = recentsLire().filter(x => recentCle(x) !== c);
-  l.unshift(r); recentsEcrire(l);
+  const avant = recentsLire();
+  // chaque rendu de la fiche passe ici : déjà en tête depuis moins d'une minute, rien à faire
+  if(avant[0] && recentCle(avant[0]) === c && Date.now() - (avant[0].v||0) < 60000) return;
+  r = {...r, v: Date.now()};
+  recentsEcrire([r, ...avant.filter(x => recentCle(x) !== c)]);
+  recentPousser(r);
+}
+/* serveur : une ligne par (compte, fiche), datée de la dernière consultation */
+const recentLigne = (email, r) => ({email, cle: recentCle(r), donnees: r, vu: new Date(r.v || Date.now()).toISOString()});
+async function recentPousser(r){
+  if(!sb || !sbUser || !sbAdmis) return;
+  try{ await sb.from('recents').upsert(recentLigne((sbUser.email||'').toLowerCase(), r)); }catch(e){}
+}
+async function recentRetirerServeur(c){
+  if(!sb || !sbUser || !sbAdmis) return;
+  try{ await sb.from('recents').delete().eq('email', (sbUser.email||'').toLowerCase()).eq('cle', c); }catch(e){}
+}
+/* au démarrage et au retour sur l'application : fusionne serveur et appareil, le plus récent gagne */
+async function recentsCharger(){
+  if(!sb || !sbAdmis || !sbUser) return;
+  const email = (sbUser.email||'').toLowerCase();
+  try{
+    const {data, error} = await sb.from('recents').select('cle,donnees,vu').order('vu', {ascending:false}).limit(RECENTS_MAX * 2);
+    if(error || !data) return;                     // table absente : l'appareil fait foi
+    const parCle = new Map();
+    for(const row of data){
+      const r = {...row.donnees, v: Date.parse(row.vu) || row.donnees.v || 0};
+      parCle.set(row.cle, r);
+    }
+    const locaux = recentsLire();
+    const aPousser = locaux.filter(r => { const s = parCle.get(recentCle(r)); return !s || (r.v||0) > (s.v||0); });
+    for(const r of locaux){ const s = parCle.get(recentCle(r)); if(!s || (r.v||0) > (s.v||0)) parCle.set(recentCle(r), r); }
+    const fusion = [...parCle.values()].sort((a,b) => (b.v||0) - (a.v||0)).slice(0, RECENTS_MAX);
+    const avant = JSON.stringify(locaux);
+    recentsEcrire(fusion);
+    if(aPousser.length) await sb.from('recents').upsert(aPousser.map(r => recentLigne(email, r)));
+    // le serveur ne garde que les dernières : on efface les plus anciennes au-delà de la limite
+    if(fusion.length === RECENTS_MAX){
+      const seuil = new Date(fusion[RECENTS_MAX-1].v).toISOString();
+      await sb.from('recents').delete().eq('email', email).lt('vu', seuil);
+    }
+    if(JSON.stringify(recentsLire()) !== avant && !ficheId && !spState) render();
+  }catch(e){}
 }
 window.recentRetirer = (ev, c) => {
   ev.stopPropagation(); ev.preventDefault();
   recentsEcrire(recentsLire().filter(x => recentCle(x) !== c)); render();
+  recentRetirerServeur(c);
 };
 window.recentOuvrir = c => {
   const r = recentsLire().find(x => recentCle(x) === c);
@@ -5584,7 +5632,7 @@ async function sbGateUpdate(){
   }
   gate.classList.add('off');
   if(horsLigne){ sbState('', 'hors ligne'); return; }
-  sbPull().then(() => { sbVotesCharger(); favCharger(); });
+  sbPull().then(() => { sbVotesCharger(); favCharger(); recentsCharger(); });
   sbNotifDemandes();
 }
 
@@ -5853,7 +5901,7 @@ async function sbInit(){
   sbUser = session ? session.user : null;
   await sbGateUpdate();
   document.addEventListener('visibilitychange', ()=>{
-    if(!document.hidden && sbAdmis && !sbBusy) sbPull();
+    if(!document.hidden && sbAdmis && !sbBusy){ sbPull(); recentsCharger(); }
   });
   setInterval(()=>{ if(sbAdmis && !sbBusy && !document.hidden) sbPull(); }, 5*60*1000);
 }
