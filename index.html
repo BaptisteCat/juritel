@@ -301,35 +301,16 @@ body.mapmode{padding-bottom:10px}
 .favbtn.on{opacity:1; color:var(--accent)}
 .favbtn.on svg{fill:currentColor}
 .favbar{margin:0 0 18px}
-/* Volet latéral : l'accès rapide vit à GAUCHE des portes d'entrée, pas
-   au-dessus — deux blocs indépendants côte à côte.
-   La page d'accueil s'élargit d'autant, sinon la colonne du centre se
-   resserrerait et les trois cartes passeraient sur deux rangs. Les deux
-   colonnes latérales sont de largeur égale : le centre reste centré, et il
-   le reste aussi quand aucun favori n'est posé.
-   Au-dessous de 1280 px la place manque : le volet repasse au-dessus. */
-@media (min-width:1280px){
-  body.accueil main{max-width:calc(var(--maxw) + 300px)}
-  .homewrap{
-    display:grid; grid-template-columns:250px minmax(0,1fr) 250px;
-    gap:24px; align-items:start;
-  }
-  .homewrap .favbar{margin:26px 0 0}    /* aligné sur le haut des cartes */
-  .homewrap .homeacts{grid-column:2}
-}
-/* Fenetre trop etroite pour la colonne laterale (761-1279 px) : l acces rapide passait AU-DESSUS des
-   trois portes d entree, en liste pleine largeur — il prenait alors toute la hauteur utile et releguait
-   les fonctions principales plus bas. Il devient un ruban compact, place SOUS les portes. */
-@media (min-width:761px) and (max-width:1279px){
-  .homewrap{display:flex; flex-direction:column}
-  .homewrap .homeacts{order:1}
-  .homewrap .favbar{order:2; width:100%; max-width:620px; margin:22px auto 0}
-  .homewrap .favlbl{justify-content:center}
-  .homewrap .favchips{flex-direction:row; flex-wrap:wrap; justify-content:center; max-width:none; gap:8px}
-  .homewrap .favchip{width:auto; max-width:100%; padding:7px 10px 7px 13px; font-size:12px}
-  .homewrap .favchip .fnom{max-width:210px}
-  .homewrap .favchip:hover{transform:translateY(-1px)}
-}
+/* Accueil : sous la recherche, deux listes côte à côte — l'accès rapide (favoris) et les fiches
+   récemment consultées. Elles passent l'une sous l'autre quand la place manque. */
+.homewrap{display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:22px 28px;
+  max-width:760px; margin:26px auto 0; align-items:start}
+.homewrap .favbar{margin:0}
+.homewrap .favchips{max-width:none}
+.recent .rtype{flex-shrink:0; font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase;
+  color:var(--ink-3)}
+.recent .rtype.off{color:var(--gold)}
+.recent .fnom{flex:1; min-width:0; text-align:left}
 /* Bulle d aide maison : meme matiere que les cartes, pointe orientee vers l element */
 #tipbox{
   position:fixed; z-index:120; max-width:260px; padding:7px 10px; border-radius:11px;
@@ -1107,7 +1088,7 @@ body.accueil .hero{display:block}
      contenu au-dessus du voile suffit a le garder net. Uniquement quand une
      recherche est en cours : sinon les raccourcis d'accueil resteraient nets. */
   body.qfocus.qactive:not(.fiche) main{position:relative; z-index:32}
-  /* pendant la recherche, le bouton Outils s'efface : rien ne doit détourner
+  /* pendant la recherche, le bouton Menu s'efface : rien ne doit détourner
      l'attention ni rester cliquable derrière le voile */
   body.qfocus:not(.fiche) #fabtools{opacity:0; pointer-events:none; transform:translateY(6px)}
 
@@ -1318,13 +1299,13 @@ body.accueil header{
      :not(.fiche) — une fiche ouverte depuis une recherche garde « qfocus »
      le temps d'un clic ; ses boutons ne doivent jamais s'éteindre. */
   body.qfocus:not(.fiche) .hero,
-  body.qfocus:not(.fiche) .homeacts,
+  body.qfocus:not(.fiche) .homewrap,
   body.qfocus:not(.fiche) #fab,
   body.qfocus:not(.fiche) #fabmod,
   body.qfocus:not(.fiche) #fabtools{
     filter:blur(5px); opacity:.45; pointer-events:none;
   }
-  .hero, .homeacts, #fab, #fabmod, #fabtools{transition:filter .25s ease, opacity .25s ease}
+  .hero, .homewrap, #fab, #fabmod, #fabtools{transition:filter .25s ease, opacity .25s ease}
 }
 /* échelle réduite du bloc de marque sur ordinateur ; le mobile garde la sienne */
 @media (min-width:761px){
@@ -1519,7 +1500,7 @@ body.filtres .filtbtn .car{transform:rotate(180deg)}
                  0 28px 64px rgba(0,0,0,.4);
     }
   }
-  #tools .thead{display:none}       /* le bouton Outils porte la fermeture */
+  #tools .thead{display:none}       /* le bouton Menu porte la fermeture */
   /* un flou franc plutôt qu'un voile sombre, comme la mise au point de la recherche */
   #toolsback{
     background:color-mix(in srgb, var(--bg) 42%, transparent);
@@ -1529,7 +1510,7 @@ body.filtres .filtbtn .car{transform:rotate(180deg)}
   /* ---- accueil : le titre respire, les raccourcis restent visibles ---- */
   body.accueil header{padding-top:18px}
   .hero-sous{font-size:12.5px}
-  body.accueil .homeacts{margin-top:22px}
+  body.accueil .homewrap{margin-top:22px}
 }
 
 /* ==================== dialogues ==================== */
@@ -1742,6 +1723,8 @@ hr{border:none; border-top:1px solid var(--line); margin:18px 0}
       <button class="btn" onclick="sbSignup()">Créer un compte</button>
       <div class="gsep"><span>ou</span></div>
       <button class="btn" onclick="sbGoogle()">Continuer avec Google</button>
+      <button class="btn" id="gazure" style="display:none" onclick="sbOAuth('azure')">Continuer avec Microsoft</button>
+      <button class="btn" id="gapple" style="display:none" onclick="sbOAuth('apple')">Continuer avec Apple</button>
       <p class="hint" id="gmsg" style="margin-top:10px"></p>
     </div>
     <div id="gdenied" style="display:none">
@@ -1756,8 +1739,8 @@ hr{border:none; border-top:1px solid var(--line); margin:18px 0}
 <div id="toolsback" onclick="closeTools()"></div>
 <aside id="tools">
   <div class="thead">
-    <span class="tt" data-ic="tool" data-s="15"></span>
-    <b>Outils</b>
+    <span class="tt" data-ic="menu" data-s="15"></span>
+    <b>Menu</b>
     <button class="iconbtn" onclick="closeTools()" title="Fermer" data-ic="x" data-s="14"></button>
   </div>
   <div class="toolitem" onclick="openAdrDlg()">
@@ -1768,6 +1751,11 @@ hr{border:none; border-top:1px solid var(--line); margin:18px 0}
   <div class="toolitem" onclick="closeTools();openCarte()">
     <span class="tico email" data-ic="map" data-s="13"></span>
     <div class="ti"><b>Carte des juridictions</b><small>Trouver une juridiction par navigation géographique</small></div>
+    <span class="caret" data-ic="right" data-s="12"></span>
+  </div>
+  <div class="toolitem" onclick="closeTools();parcourir()">
+    <span class="tico tel" data-ic="scale" data-s="13"></span>
+    <div class="ti"><b>Parcourir l’annuaire</b><small>Toutes les juridictions, par catégorie</small></div>
     <span class="caret" data-ic="right" data-s="12"></span>
   </div>
   <div class="toolitem" onclick="closeTools();openAdd()">
@@ -1782,7 +1770,7 @@ hr{border:none; border-top:1px solid var(--line); margin:18px 0}
   </div>
 </aside>
 
-<button id="fabtools" title="Outils"><b>Outils</b></button>
+<button id="fabtools" title="Menu"><b>Menu</b></button>
 <button id="fabmod" title="Mode modification"></button>
 <button id="fab" title="Ajouter un contact"><span data-ic="plus" data-s="17"></span><b>Ajouter</b></button>
 <div id="searchveil"></div>
@@ -1956,6 +1944,7 @@ const ICONS = {
   moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   contrast:'<circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/>',
+  menu:'<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
   tool:'<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
   map:'<path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/>',
   clock:'<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
@@ -2712,23 +2701,10 @@ function renderList(){
   $('#stats').textContent = tokens.length||currentCat||browseAll ?
     `${results.length} juridiction${results.length>1?'s':''} — ${approx ? 'orthographe approchante' : "cliquez sur une fiche pour l'ouvrir"}` : '';
   if(!tokens.length && !currentCat && !browseAll){
-    // Accueil : on ne deverse plus toutes les fiches. Trois portes d'entree,
-    // la recherche restant l'element central (mise en forme par body.accueil).
-    const nj = DATA.juridictions.length;
-    V.innerHTML = `<div class="homewrap">${favBar()}<div class="homeacts">
-      <button class="homeact" onclick="openAdrDlg(this)">
-        <span class="ha-ic">${icn('pin',20)}</span>
-        <span class="ha-tx"><b>Juridiction compétente</b><span class="hint">À partir d’une adresse</span></span>
-      </button>
-      <button class="homeact" onclick="openCarte(this)">
-        <span class="ha-ic">${icn('map',20)}</span>
-        <span class="ha-tx"><b>Carte des juridictions</b><span class="hint">Parcourir par région</span></span>
-      </button>
-      <button class="homeact" onclick="parcourir()">
-        <span class="ha-ic">${icn('scale',20)}</span>
-        <span class="ha-tx"><b>Parcourir l’annuaire</b><span class="hint">${nj} juridiction${nj>1?'s':''}</span></span>
-      </button>
-    </div></div>`;
+    // Accueil : la recherche au centre ; dessous, l'accès rapide et les fiches récentes.
+    // Juridiction compétente, carte et parcours de l'annuaire sont dans le Menu.
+    const blocs = favBar() + recentsBar();
+    V.innerHTML = blocs ? `<div class="homewrap">${blocs}</div>` : '';
     return;
   }
   const qbrut = $('#q').value.trim();
@@ -2885,6 +2861,56 @@ window.openFicheSvc = (jid, sid) => {
 };
 
 /* ruban d'accès rapide : rien à afficher tant qu'aucun favori n'est posé */
+/* ---------------- récents : fiches consultées, propres à chaque compte ----------------
+   Gardés dans ce navigateur, sous une clé par compte : deux personnes qui partagent un poste
+   ne voient pas les fiches l'une de l'autre. Fiches de l'annuaire et fiches officielles. */
+const RECENTS_MAX = 8;
+const cleRecents = () => 'juritel.recents.' + ((sbUser && sbUser.id) || 'local');
+function recentsLire(){
+  try{ const v = JSON.parse(localStorage.getItem(cleRecents()) || '[]'); return Array.isArray(v) ? v : []; }
+  catch(e){ return []; }
+}
+function recentsEcrire(l){ try{ localStorage.setItem(cleRecents(), JSON.stringify(l.slice(0, RECENTS_MAX))); }catch(e){} }
+/* r = {k:'f', id} (annuaire) ou {k:'sp', t, id|nom, nom} (officielle) */
+const recentCle = r => r.k === 'f' ? 'f:' + r.id : 'sp:' + r.t + ':' + (r.id || r.nom);
+function recentNoter(r){
+  const c = recentCle(r);
+  const l = recentsLire().filter(x => recentCle(x) !== c);
+  l.unshift(r); recentsEcrire(l);
+}
+window.recentRetirer = (ev, c) => {
+  ev.stopPropagation(); ev.preventDefault();
+  recentsEcrire(recentsLire().filter(x => recentCle(x) !== c)); render();
+};
+window.recentOuvrir = c => {
+  const r = recentsLire().find(x => recentCle(x) === c);
+  if(!r) return;
+  if(r.k === 'f') return openFiche(r.id);
+  closeTools(); ficheId = null; mapState = null;
+  spState = r.id ? {type:r.t, id:r.id, nom:r.nom, loading:true} : {type:r.t, nom:r.nom, loading:true};
+  history.pushState(null,'','#sp/'+r.t+'/'+encodeURIComponent(r.id || r.nom));
+  render(); window.scrollTo(0,0); spResolve();
+};
+function recentsBar(){
+  const l = recentsLire().filter(r => r.k !== 'f' || DATA.juridictions.some(j => j.id === r.id)).slice(0, 6);
+  if(!l.length) return '';
+  const chips = l.map(r => {
+    const j = r.k === 'f' ? DATA.juridictions.find(x => x.id === r.id) : null;
+    const nom = j ? j.nom : r.nom;
+    const type = j ? (CAT_LABEL[j.categorie] || '') : (SP_BADGE_LBL[r.t] || 'Officiel');
+    const c = esc(recentCle(r));
+    return `<button class="favchip recent" onclick="recentOuvrir('${c}')" title="${esc(nom)}">
+    <span class="rtype${j ? '' : ' off'}">${esc(type)}</span>
+    <span class="fnom">${esc(nom)}</span>
+    <span class="fx" title="Retirer des récents" onclick="recentRetirer(event,'${c}')">${icn('x',11)}</span>
+  </button>`;
+  }).join('');
+  return `<div class="favbar">
+    <div class="favlbl">${icn('clock',12)} Récents</div>
+    <div class="favchips">${chips}</div>
+  </div>`;
+}
+
 function favBar(){
   const js = favJuris();
   if(!js.length) return '';
@@ -2937,6 +2963,7 @@ function svcMatches(j, s, tokens){
 }
 
 function renderFiche(j){
+  recentNoter({k:'f', id:j.id});
   const tokens = norm($('#q').value.trim()).split(/\s+/).filter(Boolean);
   const nc = j.services.reduce((m,s)=>m+s.contacts.length,0);
   $('#stats').textContent = '';
@@ -3477,8 +3504,8 @@ window.majFabOutils = () => {
   const ft = document.getElementById('fabtools'); if(!ft) return;
   const t = document.getElementById('tools');
   const ouvert = t.classList.contains('show') && !t.classList.contains('docked');
-  ft.innerHTML = icn(ouvert ? 'x' : 'tool', 16) + `<b>${ouvert ? 'Fermer' : 'Outils'}</b>`;
-  ft.title = ouvert ? 'Fermer les outils' : 'Outils';
+  ft.innerHTML = icn(ouvert ? 'x' : 'menu', 16) + `<b>${ouvert ? 'Fermer' : 'Menu'}</b>`;
+  ft.title = ouvert ? 'Fermer le menu' : 'Menu';
   ft.classList.toggle('ouvert', ouvert);
 };
 window.openTools = () => {
@@ -3794,6 +3821,8 @@ window.openFicheSecu = id => {
 function renderFicheSP(){
   const st = spState;
   const secu = SP_PAR_ID.has(st.type);
+  if(st.data) recentNoter(st.id ? {k:'sp', t:st.type, id:st.id, nom:st.data.nom || st.nom}
+                                : {k:'sp', t:st.type, nom:st.nom});
   $('#stats').textContent = '';
   const d = st.data;
   let body;
@@ -5578,6 +5607,30 @@ window.sbGoogle = async () => {
   if(error) document.getElementById('gmsg').textContent =
     'Connexion Google non disponible ('+error.message+') — utilisez e-mail/mot de passe.';
 };
+/* Microsoft et Apple : même parcours que Google. Leurs boutons ne s'affichent que si le fournisseur
+   est activé dans Supabase (Authentication › Providers) : on le lit dans les réglages publics du
+   projet, si bien qu'activer un fournisseur suffit, sans retoucher ni republier l'application. */
+const SB_OAUTH = {azure:{nom:'Microsoft', scopes:'email'}, apple:{nom:'Apple'}};   // Microsoft ne renvoie l'adresse que si on la demande
+window.sbOAuth = async fournisseur => {
+  const f = SB_OAUTH[fournisseur];
+  if(!f || !sb) return;
+  const options = {redirectTo: location.origin + location.pathname};
+  if(f.scopes) options.scopes = f.scopes;
+  const {error} = await sb.auth.signInWithOAuth({provider: fournisseur, options});
+  if(error) document.getElementById('gmsg').textContent =
+    'Connexion '+f.nom+' non disponible ('+error.message+') — utilisez un autre moyen de connexion.';
+};
+async function sbFournisseurs(){
+  try{
+    const r = await fetch(SUPA_URL + '/auth/v1/settings', {headers:{apikey: SUPA_KEY}});
+    if(!r.ok) return;
+    const actifs = (await r.json()).external || {};
+    for(const f of Object.keys(SB_OAUTH)){
+      const b = document.getElementById('g'+f);
+      if(b) b.style.display = actifs[f] ? '' : 'none';
+    }
+  }catch(e){ /* hors ligne : les boutons restent masqués */ }
+}
 window.sbLogout = async () => { await sb.auth.signOut(); location.reload(); };
 window.sbAsk = async () => {
   if(!sbUser) return;
@@ -5788,6 +5841,7 @@ window.sbWlDel = async mail => {
 async function sbInit(){
   if(!window.supabase){ sbState('err','lib manquante'); return; }
   sb = window.supabase.createClient(SUPA_URL, SUPA_KEY);
+  sbFournisseurs();
   sb.auth.onAuthStateChange((_e, session)=>{
     const u = session ? session.user : null;
     if((u&&u.id) !== (sbUser&&sbUser.id)){ sbUser = u; sbProp = null; sbGateUpdate(); }
