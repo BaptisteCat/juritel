@@ -28,12 +28,13 @@ create table if not exists public.votes (
 
 alter table public.votes enable row level security;
 
--- tout membre admis lit l'ensemble des votes : c'est ce qui rend le signal
--- collectif. Le client, lui, ne lit plus que les siens (voir votes_resume).
+-- chacun ne lit que ses propres votes : la table porte les adresses e-mail des
+-- membres, qui n'ont pas à circuler entre eux. Le signal collectif passe par
+-- votes_resume(), qui ne renvoie que des totaux.
 drop policy if exists "votes lecture" on public.votes;
 create policy "votes lecture"
   on public.votes for select
-  using (est_admis());
+  using (est_admis() and email = lower(auth.jwt() ->> 'email'));
 
 drop policy if exists "votes ajout" on public.votes;
 create policy "votes ajout"

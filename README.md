@@ -11,3 +11,5 @@ Application web de recherche dans un annuaire de juridictions françaises
 
 **Aucune donnée n'est publiée dans ce dépôt** : le fichier de données reste dans
 le Google Drive de l'utilisateur.
+
+Tests : `python3 -m unittest discover tests`

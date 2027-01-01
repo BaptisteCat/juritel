@@ -10,3 +10,4 @@ rapport_extraction.md
 
 # nouveau dataset (donnees) : jamais sur GitHub
 dataset/
+__pycache__/

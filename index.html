@@ -2159,7 +2159,11 @@ async function favCharger(){
     favSave(); render();
   }catch(e){}
 }
-const esc = s => (s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const esc = s => String(s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// Valeur passée en argument à un gestionnaire « onclick » : esc() seul ne suffit pas, car le
+// navigateur décode l'attribut avant de lire le code. Ne pas ajouter de guillemets autour.
+const jsArg = v => esc(JSON.stringify(String(v ?? '')));
 
 function toast(msg){
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -2172,6 +2176,7 @@ function save(){
   DATA.updatedAt = Date.now();
   try{ localStorage.setItem(LS_KEY, JSON.stringify(DATA)); }
   catch(e){ toast('Stockage local plein : '+e.message); }
+  sbAEnvoyerSet(DATA.updatedAt);
   sbSchedulePush();
 }
 async function load(){
@@ -2497,7 +2502,7 @@ function secuHtml(liste){
     // déjà dans l'annuaire : on ouvre la fiche de l'annuaire ; sinon la fiche officielle
     const cible = normVille(x.nom);
     const local = DATA.juridictions.find(j => normVille(j.nom) === cible);
-    const go = local ? `closeTools();openFiche('${esc(local.id)}')` : x.id ? `openFicheSecu('${esc(x.id)}')` : '';
+    const go = local ? `closeTools();openFiche('${esc(local.id)}')` : x.id ? `openFicheSecu(${jsArg(x.id)})` : '';
     const btn = go ? `<span class="cfl" aria-hidden="true">${icn('right',14)}</span>` : '';
     return `<div class="seculigne${go?' clic':''}"${go?` role="button" tabindex="0" onkeydown="clicClavier(event)" onclick="if(!event.target.closest('a,button')){${go}}"`:''}>
       <span class="secutype">${esc(SECU_LBL[x.type]||'Sécurité')}</span>
@@ -2578,7 +2583,7 @@ async function communeChercher(r){
       const choix = (exact.length > 1 ? exact : proches.length ? proches : prefixe.length ? prefixe : cands).slice(0,6);
       if(choix.length < 2 || nq.length < 3) return;
       COMMUNE_HTML = `<div class="communebox"><div class="hint commlead">Communes correspondantes :</div>
-        <div class="commsugg">${choix.map(c=>`<button class="commchip" onclick="choisirCommune('${c.insee}','${esc(c.nom).replace(/'/g,"&#39;")}','${c.cp}')">${
+        <div class="commsugg">${choix.map(c=>`<button class="commchip" onclick="choisirCommune('${c.insee}',${jsArg(c.nom)},'${c.cp}')">${
           icn('pin',11)} ${esc(c.nom)}<span class="hint"> ${esc(c.cp)}</span></button>`).join('')}</div></div>`;
       communePaint();
       return;
@@ -2787,7 +2792,7 @@ function suggJur({j, hits}){
   return `<div class="sugg" onclick="openFiche('${j.id}')">
     <div class="stop">
       <div class="snom">${esc(j.nom)}${j.adresse?`<div class="sadr">${icn('pin',11)} ${esc(j.adresse)}</div>`:''}</div>
-      <span class="badge b-${j.categorie}">${CAT_LABEL[j.categorie]||j.categorie}</span>
+      <span class="badge b-${esc(j.categorie)}">${esc(CAT_LABEL[j.categorie]||j.categorie)}</span>
       <span class="ncontacts">${nc}</span>
       ${favBtn(j.id, 15)}
     </div>
@@ -2808,7 +2813,7 @@ function suggInline({j, hits}){
       return `<div class="sugg" onclick="openFiche('${j.id}')">
         <div class="stop">
           <div class="snom">${esc(j.nom)}</div>
-          <span class="badge b-${j.categorie}">${CAT_LABEL[j.categorie]||j.categorie}</span>
+          <span class="badge b-${esc(j.categorie)}">${esc(CAT_LABEL[j.categorie]||j.categorie)}</span>
           <span class="ncontacts">${nc}</span>
       ${favBtn(j.id, 15)}
         </div>
@@ -2822,7 +2827,7 @@ function suggInline({j, hits}){
     return `<div class="sugg" onclick="openFiche('${j.id}')">
       <div class="stop">
         <div class="snom">${esc(j.nom)}</div>
-        <span class="badge b-${j.categorie}">${CAT_LABEL[j.categorie]||j.categorie}</span>
+        <span class="badge b-${esc(j.categorie)}">${esc(CAT_LABEL[j.categorie]||j.categorie)}</span>
         <span class="ncontacts">${nc}</span>
       ${favBtn(j.id, 15)}
       </div>
@@ -2853,7 +2858,7 @@ function suggInline({j, hits}){
   return `<div class="sugg" style="cursor:default">
     <div class="stop" style="cursor:pointer" onclick="openFiche('${j.id}')">
       <div class="snom">${esc(j.nom)}${j.adresse?`<div class="sadr">${icn('pin',11)} ${esc(j.adresse)}</div>`:''}</div>
-      <span class="badge b-${j.categorie}">${CAT_LABEL[j.categorie]||j.categorie}</span>
+      <span class="badge b-${esc(j.categorie)}">${esc(CAT_LABEL[j.categorie]||j.categorie)}</span>
       <span class="ncontacts">${nc}</span>
       ${favBtn(j.id, 15)}
     </div>
@@ -2948,11 +2953,11 @@ function recentsBar(){
     const j = r.k === 'f' ? DATA.juridictions.find(x => x.id === r.id) : null;
     const nom = j ? j.nom : r.nom;
     const type = j ? (CAT_LABEL[j.categorie] || '') : (SP_BADGE_LBL[r.t] || 'Officiel');
-    const c = esc(recentCle(r));
-    return `<button class="favchip recent" onclick="recentOuvrir('${c}')" title="${esc(nom)}">
+    const c = jsArg(recentCle(r));
+    return `<button class="favchip recent" onclick="recentOuvrir(${c})" title="${esc(nom)}">
     <span class="rtype${j ? '' : ' off'}">${esc(type)}</span>
     <span class="fnom">${esc(nom)}</span>
-    <span class="fx" title="Retirer des récents" onclick="recentRetirer(event,'${c}')">${icn('x',11)}</span>
+    <span class="fx" title="Retirer des récents" onclick="recentRetirer(event,${c})">${icn('x',11)}</span>
   </button>`;
   }).join('');
   return `<div class="favbar">
@@ -2987,7 +2992,7 @@ function cardJur({j, hits}, tokens){
   return `<div class="jcard" onclick="openFiche('${j.id}')">
     <div class="top">
       <span class="nom">${esc(j.nom)}</span>
-      <span class="badge b-${j.categorie}">${CAT_LABEL[j.categorie]||j.categorie}</span>
+      <span class="badge b-${esc(j.categorie)}">${esc(CAT_LABEL[j.categorie]||j.categorie)}</span>
       ${favBtn(j.id, 14)}
     </div>
     ${j.adresse?`<div class="adr">${icn('pin',11)} ${esc(j.adresse)}</div>`:''}
@@ -3053,7 +3058,7 @@ function renderFiche(j){
       <div class="row1">
         <button id="btnback" onclick="goHome()" title="Retour">${icn('left',15)}</button>
         <h2 title="${esc(j.nom)}">${esc(jurLong(j))}</h2>
-        <span class="badge b-${j.categorie}">${CAT_LABEL[j.categorie]||j.categorie}</span>
+        <span class="badge b-${esc(j.categorie)}">${esc(CAT_LABEL[j.categorie]||j.categorie)}</span>
         ${favBtn(j.id, 17)}
       </div>
     </div>
@@ -3313,12 +3318,12 @@ function renderChan(c){
       (nOk||nKo ? ` · ${nOk} réussite${nOk>1?'s':''}, ${nKo} échec${nKo>1?'s':''}` : ''))}"><span class="ri" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="3.3" r="1.05"/><rect x="5.05" y="5.2" width="1.9" height="4.6" rx=".95"/></svg></span></span>` : '';
   const drag = editMode ? ` draggable="true" ondragstart="dragC(event,'${c.id}')" title="Glissez vers un autre bureau ou service"` : '';
   return `<div class="chan ${isDead(c)?'dead':''}" id="ct-${c.id}"${drag}>
-    <span class="tico ${c.type}">${tico}</span>
+    <span class="tico ${esc(c.type)}">${tico}</span>
     ${c.type==='tel' ? lienTel(c.valeur)
-      : `<a class="v" href="${href}" ${c.type==='fax'?'onclick="return false"':''}>${esc(c.valeur)}</a>`}
+      : `<a class="v" href="${esc(href)}" ${c.type==='fax'?'onclick="return false"':''}>${esc(c.valeur)}</a>`}
     ${badge}${info}
     <div class="acts">
-      ${c.type!=='tel' ? `<button class="abtn ghost" title="Copier" onclick="copyVal('${esc(c.valeur)}')">${icn('copy',13)}</button>`
+      ${c.type!=='tel' ? `<button class="abtn ghost" title="Copier" data-copie="${esc(c.valeur)}">${icn('copy',13)}</button>`
         : TACTILE ? `<button class="abtn" title="Copier" data-copie="${esc(c.valeur)}">${icn('copy',13)}</button>` : ''}
       ${modifMode && estProp() ? `<button class="abtn ghost" title="Modifier" onclick="openEdit('${c.id}')">${icn('pen',13)}</button>
       <button class="abtn ghost" title="Supprimer" onclick="delContact('${c.id}')">${icn('trash',13)}</button>` : ''}
@@ -3653,7 +3658,7 @@ window.openCompSP = i => {
    API DILA « Annuaire de l'administration » (CORS ouvert, données ministère de la Justice).
    Sert à : 1. compléter les fiches existantes (adresse, horaires, tél, mail officiels)
             2. générer une fiche à la volée quand la juridiction n'est pas dans l'annuaire */
-const SP_API = 'https://api-lannuaire.service-public.fr/api/explore/v2.1/catalog/datasets/api-lannuaire-administration/records';
+const SP_API = 'https://api-lannuaire.service-public.gouv.fr/api/explore/v2.1/catalog/datasets/api-lannuaire-administration/records';
 const SP_PIVOT = {tj:'tgi', ca:'cour_appel', tprx:'ti', cph:'prudhommes', commerce:'tribunal_commerce', ta:'ta', caa:'caa'};
 const SP_TYPE_LBL = {tj:'Tribunal judiciaire', ca:"Cour d'appel", tprx:'Tribunal de proximité',
   cph:"Conseil de prud'hommes", commerce:'Tribunal de commerce',
@@ -4941,8 +4946,28 @@ function propResume(d){
        + `<br><span class="hint">${canaux || '(aucun canal)'}${d.note ? ' — '+esc(d.note) : ''}</span>`;
 }
 
+/* Une proposition vient d un compte tiers : rien ne garantit qu elle sorte du formulaire.
+   On ne garde que du texte de longueur raisonnable, des types connus et des valeurs plausibles. */
+function propNettoyer(d){
+  const t = (v, max) => (typeof v === 'string' ? v : '').trim().slice(0, max);
+  const src = d && typeof d === 'object' ? d : {};
+  const valide = c => c.type === 'email'
+    ? /^[^\s@<>"'`()\\]+(?:'[^\s@<>"'`()\\]+)*@[^\s@<>"'`()\\]+$/.test(c.valeur)
+    : digits(c.valeur).length >= 2 && /^[\d\s.+()/-]+$/.test(c.valeur);
+  return {
+    juridiction: t(src.juridiction, 200), service: t(src.service, 200), libelle: t(src.libelle, 300),
+    groupe: t(src.groupe, 200), note: t(src.note, 2000),
+    categorie: Object.hasOwn(CATS, src.categorie) ? src.categorie : 'autre',
+    canaux: (Array.isArray(src.canaux) ? src.canaux : []).slice(0, 50)
+      .map(c => ({type: t(c && c.type, 10) || 'tel', valeur: t(c && c.valeur, 200)}))
+      .filter(c => ['tel','email','fax'].includes(c.type) && valide(c))
+  };
+}
+
 /* Integration : on rejoue exactement le chemin d ajout du proprietaire. */
-function propIntegrer(d){
+function propIntegrer(brut){
+  const d = propNettoyer(brut);
+  if(!d.canaux.length) return false;
   const nomJ = (d.juridiction||'').trim(); if(!nomJ) return false;
   const nomS = (d.service||'').trim() || 'Général';
   let j = DATA.juridictions.find(x=>norm(x.nom)===norm(nomJ));
@@ -4965,7 +4990,7 @@ window.propOk = async id => {
   if(!(await sbEstProprietaire())) return;
   const {data, error} = await sb.from('propositions').select('donnees').eq('id', id).single();
   if(error || !data){ toast('Proposition introuvable'); return; }
-  if(!propIntegrer(data.donnees)){ toast('Proposition incomplète'); return; }
+  if(!propIntegrer(data.donnees)){ toast('Proposition incomplète ou coordonnées invalides'); return; }
   await sb.from('propositions').update({etat:'integree'}).eq('id', id);
   buildIndex(); save(); renderChips(); render();
   toast("Proposition intégrée à l’annuaire");
@@ -5304,7 +5329,7 @@ const Drive = (() => {
         DATA.tombstones = remote.tombstones||{};
         DATA.dataset = remote.dataset;
         DATA.updatedAt = remote.updatedAt;
-        toast('Base de données chargée depuis votre Drive');
+        toast('Annuaire chargé');
       }
       return true; // sinon : notre base (pleine) est conservée, le push l'imposera
     }
@@ -5313,7 +5338,7 @@ const Drive = (() => {
       DATA.juridictions = remote.juridictions;
       DATA.tombstones = remote.tombstones||{};
       DATA.updatedAt = remote.updatedAt||Date.now();
-      toast('Base de données chargée depuis votre Drive');
+      toast('Annuaire chargé');
       return true;
     }
     const tomb = {...(remote.tombstones||{}), ...DATA.tombstones};
@@ -5626,6 +5651,27 @@ let sb = null, sbUser = null, sbAdmis = false, sbTimer = null, sbBusy = false;
 const LS_TS = 'juritel.sbts';
 let sbTs = localStorage.getItem(LS_KEY) ? (localStorage.getItem(LS_TS) || null) : null;
 const sbTsSet = v => { sbTs = v || null; try{ localStorage.setItem(LS_TS, sbTs || ''); }catch(e){} };
+// Modifications du propriétaire pas encore reçues par le serveur : tant qu'il en reste,
+// la base locale n'est jamais effacée sans son accord.
+const LS_AENVOYER = 'juritel.aEnvoyer';
+const sbAEnvoyer = () => localStorage.getItem(LS_AENVOYER) || '';
+function sbAEnvoyerSet(v){
+  try{ v ? localStorage.setItem(LS_AENVOYER, String(v)) : localStorage.removeItem(LS_AENVOYER); }catch(e){}
+}
+/* L'annuaire ne reste pas sur l'appareil après une déconnexion ou un retrait d'accès.
+   Seuls demeurent les réglages d'affichage et le cache des fiches publiques. */
+function purgerLocal(){
+  const cles = [LS_KEY, LS_TS, LS_FAV, LS_AENVOYER, LS_PREFS_MAJ, LS_DRIVE, LS_FILEID, 'juritel.tok', 'juritel.hint'];
+  for(const k of Object.keys(localStorage))
+    if(cles.includes(k) || k.startsWith('juritel.recents.') || k.startsWith('juritel.admis.'))
+      localStorage.removeItem(k);
+  clearTimeout(sbTimer);
+  sbTs = null;
+  DATA = {version:1, juridictions:[], tombstones:{}};
+  FAV = new Set(); ficheId = null; spState = null;
+  history.replaceState(null, '', location.pathname + location.search);   // ne pas rouvrir la dernière fiche
+  renderChips(); render();
+}
 const sbClean = () => JSON.parse(JSON.stringify(DATA, (k,v)=>k.startsWith('_')?undefined:v));
 // L indicateur ne reste affiche que tant qu il a quelque chose a dire : il
 // reapparait des qu un envoi commence et s efface peu apres « synchronise ».
@@ -5669,6 +5715,8 @@ async function sbGateUpdate(){
   if(!admis && reseauKo && localStorage.getItem(cleAdmis) === '1'){ admis = true; horsLigne = true; }
   sbAdmis = admis;
   if(!admis){
+    // refus explicite du serveur, et non simple coupure réseau
+    if(!reseauKo && !sbAEnvoyer()) purgerLocal();
     gate.classList.remove('off');
     document.getElementById('gforms').style.display = 'none';
     document.getElementById('gdenied').style.display = '';
@@ -5729,7 +5777,17 @@ async function sbFournisseurs(){
     }
   }catch(e){ /* hors ligne : les boutons restent masqués */ }
 }
-window.sbLogout = async () => { await sb.auth.signOut(); location.reload(); };
+window.sbLogout = async () => {
+  if(sbAEnvoyer()) await sbPush(false).catch(()=>{});
+  if(sbAEnvoyer() && !confirm("Des modifications n'ont pas encore été envoyées au serveur. "
+      + "Se déconnecter les effacera de cet appareil. Continuer ?")) return;
+  await favCharger();                      // fait remonter les favoris posés hors ligne
+  await sb.auth.signOut();
+  const {data:{session}} = await sb.auth.getSession();
+  if(session){ toast('Déconnexion impossible : vérifiez votre connexion'); return; }
+  purgerLocal();
+  location.reload();
+};
 window.sbAsk = async () => {
   if(!sbUser) return;
   const email = (sbUser.email||'').toLowerCase();
@@ -5772,6 +5830,10 @@ async function sbPull(force){
       const {data:t, error:e0} = await sb.from('base').select('updated_at').eq('id',1).maybeSingle();
       if(e0){ sbState('err','erreur lecture'); return; }
       if(t && t.updated_at === sbTs){ sbState('on','synchronisé'); return; }
+      if(!t){   // base devenue illisible : l'accès a-t-il été retiré pendant l'utilisation ?
+        const {data:encore, error:e1} = await sb.rpc('est_admis');
+        if(!e1 && encore === false){ await sbGateUpdate(); return; }
+      }
     }
     const {data, error} = await sb.from('base').select('data,updated_at').eq('id',1).maybeSingle();
     if(error){ sbState('err','erreur lecture'); return; }
@@ -5800,12 +5862,14 @@ async function sbPush(skipCheck){
     if(data && data.updated_at !== sbTs){ await sbPull(true); }
   }
   sbState('work','envoi…');
+  const envoi = sbAEnvoyer();
   const now = new Date().toISOString();
   const {data, error} = await sb.from('base')
     .upsert({id:1, data: sbClean(), updated_at: now})
     .select('updated_at').single();
   if(error){ sbState('err','erreur envoi'); return; }
   sbTsSet(data ? data.updated_at : now);
+  if(sbAEnvoyer() === envoi) sbAEnvoyerSet('');   // sinon, une modification a eu lieu entre-temps
   sbState('on','synchronisé');
 }
 window.sbSchedulePush = () => {
@@ -5873,8 +5937,8 @@ async function sbAccountUI(){
         `<span class="hint" style="font-weight:650; color:var(--ko)">Demandes d'accès en attente :</span>`+
         dem.data.map(d=>`<div class="setrow" style="margin:5px 0">
           <span style="flex:1; font-size:13.5px">${esc(d.email)}</span>
-          <button class="mini" style="color:var(--ok)" onclick="sbDemOk('${esc(d.email)}')">${icn('check',12)} autoriser</button>
-          <button class="mini" style="color:var(--ko)" onclick="sbDemNo('${esc(d.email)}')">${icn('x',12)} refuser</button>
+          <button class="mini" style="color:var(--ok)" onclick="sbDemOk(${jsArg(d.email)})">${icn('check',12)} autoriser</button>
+          <button class="mini" style="color:var(--ko)" onclick="sbDemNo(${jsArg(d.email)})">${icn('x',12)} refuser</button>
         </div>`).join('')+`</div>`;
     }
   }catch(e){}
@@ -5887,7 +5951,7 @@ async function sbAccountUI(){
       propHtml = `<div style="margin-bottom:12px">`+
         `<span class="hint" style="font-weight:650">Ajouts proposés (${pr.data.length}) :</span>`+
         pr.data.map(x=>`<div style="border:1px solid var(--line); border-radius:11px; padding:9px 11px; margin:6px 0">
-          <div style="font-size:13px">${propResume(x.donnees||{})}</div>
+          <div style="font-size:13px">${propResume(propNettoyer(x.donnees))}</div>
           <div class="hint" style="margin-top:3px">par ${esc(x.email||'?')}</div>
           <div style="display:flex; gap:6px; margin-top:6px">
             <button class="mini" style="color:var(--ok)" onclick="propOk('${x.id}')">${icn('check',12)} intégrer</button>
@@ -5899,7 +5963,7 @@ async function sbAccountUI(){
   document.getElementById('wlList').innerHTML = demHtml + propHtml + data.map(r=>
     `<div class="setrow" style="margin:4px 0">
       <span style="flex:1; font-size:13.5px">${esc(r.email)} ${r.role==='owner'?'<span class="hint">(propriétaire)</span>':''}</span>
-      ${r.role==='owner'?'':`<button class="mini" onclick="sbWlDel('${esc(r.email)}')">${icn('trash',12)} retirer</button>`}
+      ${r.role==='owner'?'':`<button class="mini" onclick="sbWlDel(${jsArg(r.email)})">${icn('trash',12)} retirer</button>`}
     </div>`).join('');
 }
 window.sbDemOk = async mail => {
@@ -5942,10 +6006,13 @@ async function sbInit(){
   sbFournisseurs();
   sb.auth.onAuthStateChange((_e, session)=>{
     const u = session ? session.user : null;
+    if(_e === 'SIGNED_OUT' && !sbAEnvoyer()) purgerLocal();
     if((u&&u.id) !== (sbUser&&sbUser.id)){ sbUser = u; sbProp = null; sbGateUpdate(); }
   });
-  const {data:{session}} = await sb.auth.getSession();
+  const {data:{session}, error:errSession} = await sb.auth.getSession();
   sbUser = session ? session.user : null;
+  // base laissée sur l'appareil par une ancienne déconnexion
+  if(!sbUser && !errSession && navigator.onLine && !sbAEnvoyer()) purgerLocal();
   await sbGateUpdate();
   document.addEventListener('visibilitychange', ()=>{
     if(!document.hidden && sbAdmis && !sbBusy){ sbPull(); recentsCharger(); favCharger(); prefsCharger(); }
