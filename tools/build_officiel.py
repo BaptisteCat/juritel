@@ -2,12 +2,16 @@
 # -*- coding: utf-8 -*-
 """Régénère officiel.json depuis l'annuaire de l'administration (DILA).
 
-Source : api-lannuaire.service-public.fr, jeu « api-lannuaire-administration »
+Source : api-lannuaire.service-public.gouv.fr, jeu « api-lannuaire-administration »
 (ministère de la Justice). Licence ouverte.
 
 Le fichier produit alimente, côté application : la recherche (section « Annuaire
 officiel »), les fiches générées à la volée et le bloc « Annuaire officiel » des
 fiches existantes. Le format ne doit donc pas changer sans adapter index.html.
+
+La source vide parfois un champ pour presque toutes les juridictions (adresses et
+adresses e-mail, fin novembre 2026). Le fichier existant sert alors de secours :
+voir reprendre().
 
 Usage :  python tools/build_officiel.py [chemin/officiel.json]
 """
@@ -18,7 +22,7 @@ import urllib.parse
 import urllib.request
 from datetime import date
 
-API = ("https://api-lannuaire.service-public.fr/api/explore/v2.1"
+API = ("https://api-lannuaire.service-public.gouv.fr/api/explore/v2.1"
        "/catalog/datasets/api-lannuaire-administration/records")
 # pivot DILA -> type utilisé par l'application
 PIVOTS = {
@@ -120,8 +124,41 @@ def recolte(pivot):
     return out
 
 
+# au-delà de cette part de valeurs disparues d'un coup, c'est la source qui est en défaut
+SEUIL_PERTE = 0.10
+CHAMPS = ("adresse", "tels", "mails", "site", "horaires")
+
+
+def reprendre(fiches, anciennes):
+    """Complète sur place les champs vidés en masse par la source.
+
+    Une valeur isolée qui disparaît est une vraie suppression : on la respecte.
+    Si plus de SEUIL_PERTE des valeurs d'un champ disparaissent à la fois, on garde
+    les précédentes. Renvoie {champ: nombre de valeurs reprises}.
+    """
+    avant = {f["id"]: f for f in anciennes}
+    if len(fiches) < len(anciennes) * (1 - SEUIL_PERTE):
+        raise SystemExit(f"Source incomplète : {len(fiches)} fiches contre "
+                         f"{len(anciennes)} auparavant. Fichier inchangé.")
+    bilan = {}
+    for champ_ in CHAMPS:
+        remplies = sum(1 for f in anciennes if f.get(champ_))
+        perdues = [f for f in fiches
+                   if not f.get(champ_) and avant.get(f["id"], {}).get(champ_)]
+        if perdues and len(perdues) > remplies * SEUIL_PERTE:
+            for f in perdues:
+                f[champ_] = avant[f["id"]][champ_]
+            bilan[champ_] = len(perdues)
+    return bilan
+
+
 def main():
     dest = sys.argv[1] if len(sys.argv) > 1 else "officiel.json"
+    try:
+        with open(dest, encoding="utf-8") as f:
+            anciennes = json.load(f)["j"]
+    except FileNotFoundError:
+        anciennes = []
     fiches, vus = [], set()
     for pivot, t in PIVOTS.items():
         lot = recolte(pivot)
@@ -148,9 +185,11 @@ def main():
                 "insee": r.get("code_insee_commune") or "",
             })
     fiches.sort(key=lambda f: (f["t"], f["nom"]))
+    for champ_, n in reprendre(fiches, anciennes).items():
+        print(f"::warning::{champ_} : vidé par la source pour {n} fiches, valeurs précédentes conservées")
     out = {
         "v": 1,
-        "source": "Annuaire officiel de l’administration (DILA, api-lannuaire.service-public.fr)",
+        "source": "Annuaire officiel de l’administration (DILA, api-lannuaire.service-public.gouv.fr)",
         "genere": date.today().isoformat(),
         "j": fiches,
     }
